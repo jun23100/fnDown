@@ -75,8 +75,10 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
   fs.mkdirSync(dir, { recursive: true });
   try { const fd0 = fs.openSync(partPath, 'a'); fs.closeSync(fd0); fs.truncateSync(partPath, total); } catch (e) { /* 忽略 */ }
   const chunkLen = (i) => Math.min(chunkSize, total - i * chunkSize);
-  let doneBytes = 0;
-  for (const i of done) doneBytes += chunkLen(i);
+  let baseBytes = 0;
+  for (const i of done) baseBytes += chunkLen(i);
+  const partial = new Map();
+  const currentBytes = () => { let b = baseBytes; for (const v of partial.values()) b += v; return b; };
   const saveMap = () => { try { fs.writeFileSync(mapPath, JSON.stringify({ total, done: [...done] })); } catch (e) { /* 忽略 */ } };
   let curUrl = url, curDl = dlCookie;
   let lastRefresh = Date.now();
@@ -91,13 +93,14 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
     return refreshing;
   };
   const refreshIfStale = async () => { if (Date.now() - lastRefresh > 20000) await refresh(); };
-  let next = 0, lastT = Date.now(), lastBytes = doneBytes;
+  let next = 0, lastT = Date.now(), lastBytes = baseBytes;
   const emit = () => {
     const now = Date.now();
+    const nowBytes = currentBytes();
     const dt = Math.max(0.2, (now - lastT) / 1000);
-    const speed = Math.max(0, Math.round((doneBytes - lastBytes) / dt));
-    lastT = now; lastBytes = doneBytes;
-    onProgress({ downloadedBytes: doneBytes, totalBytes: total, progress: Math.min(99, Math.floor(doneBytes * 100 / total)), speed, eta: speed ? Math.round((total - doneBytes) / speed) : 0 });
+    const speed = Math.max(0, Math.round((nowBytes - lastBytes) / dt));
+    lastT = now; lastBytes = nowBytes;
+    onProgress({ downloadedBytes: nowBytes, totalBytes: total, progress: Math.min(99, Math.floor(nowBytes * 100 / total)), speed, eta: speed ? Math.round((total - nowBytes) / speed) : 0 });
   };
   emit();
   const worker = async () => {
@@ -125,13 +128,30 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
           });
           if (res.status === 200) throw new Error('Range not supported');
           if (!res.ok) throw new Error('HTTP ' + res.status);
-          const buf = Buffer.from(await res.arrayBuffer());
-          if (buf.length !== end - start + 1) throw new Error('short chunk ' + buf.length);
           const fd = fs.openSync(partPath, 'r+');
-          try { fs.writeSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-          done.add(i); doneBytes += buf.length; saveMap(); emit();
+          let got = 0;
+          partial.set(i, 0);
+          let lastEmitAt = Date.now();
+          try {
+            const reader = res.body.getReader();
+            for (;;) {
+              const r0 = await reader.read();
+              if (r0.done) break;
+              const v = r0.value;
+              fs.writeSync(fd, v, 0, v.length, start + got);
+              got += v.length;
+              partial.set(i, got);
+              const now0 = Date.now();
+              if (now0 - lastEmitAt > 300) { lastEmitAt = now0; emit(); }
+            }
+          } finally { fs.closeSync(fd); }
+          if (got !== end - start + 1) throw new Error('short chunk ' + got);
+          partial.delete(i);
+          baseBytes += chunkLen(i);
+          done.add(i); saveMap(); emit();
           ok = true;
         } catch (e) {
+          partial.delete(i);
           lastErr = e;
           if (signal && signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
           await new Promise(r => setTimeout(r, 600));
