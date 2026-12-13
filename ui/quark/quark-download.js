@@ -345,5 +345,9 @@ export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connect
     }
   }
   moveIntoPlace(partPath, dest);
+  if (mode === 'chunked') {
+    try { fs.unlinkSync(dest + '.part'); } catch (e) { /* 无旧 part */ }
+    try { fs.unlinkSync(dest + '.part.aria2'); } catch (e) { /* 无控制文件 */ }
+  }
   return dest;
 };

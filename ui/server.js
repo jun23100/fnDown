@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.41';
+const VERSION = '0.8.42';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1666,6 +1666,14 @@ const startQuarkTask = (task) => {
   saveTasks();
   broadcast('task-updated', task);
 
+  // 历史分段尝试可能留下“满尺寸但含空洞”的 .part, aria2 会误判/卡死 -> 直接走分段重下
+  try {
+    const partPath = dest + '.part';
+    if (expected > 0 && fs.existsSync(partPath) && fs.statSync(partPath).size >= expected * 0.999) {
+      task._forceChunked = true;
+      LOG('[quark] detect full-size sparse part, use chunked redownload:', task.options.quarkName);
+    }
+  } catch (e) { /* 忽略 */ }
   const ac = new AbortController();
   _procs.set(task.id, { kill: () => ac.abort() });
   LOG('[quark] start task', task.id, 'file=', task.options.quarkName);
@@ -1674,7 +1682,7 @@ const startQuarkTask = (task) => {
     let lastErr = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       if (ac.signal.aborted) break;
-      const mode = (attempt === 2 || attempt === 3) ? 'chunked' : 'aria2';
+      const mode = task._forceChunked ? 'chunked' : ((attempt === 2 || attempt === 3) ? 'chunked' : 'aria2');
       const allowSlow = attempt === 4;
       task.attemptNo = attempt + 1;
       task.linkMode = mode === 'chunked' ? '分段并发' : (allowSlow ? '慢速收尾' : '快速');
