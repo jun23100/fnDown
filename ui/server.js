@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.38';
+const VERSION = '0.8.39';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1676,6 +1676,7 @@ const startQuarkTask = (task) => {
       if (ac.signal.aborted) break;
       const mode = (attempt === 2 || attempt === 3) ? 'chunked' : 'aria2';
       const allowSlow = attempt === 4;
+      task.attemptNo = attempt + 1;
       task.linkMode = mode === 'chunked' ? '分段并发' : (allowSlow ? '慢速收尾' : '快速');
       task.updatedAt = Date.now();
       broadcast('task-updated', task);
@@ -3734,6 +3735,16 @@ else if (pathname === '/api/history' && req.method === 'GET') {
       });
     }
     // ── system ──
+    else if (pathname === '/api/debug/logs' && req.method === 'GET') {
+      try {
+        const u = new URL(req.url, 'http://localhost');
+        const n = Math.min(2000, Math.max(10, parseInt(u.searchParams.get('lines') || '300', 10)));
+        const lines = fs.readFileSync(LOG_FILE, 'utf8').split(/
+?
+/);
+        sendJSON(res, 200, { lines: lines.slice(-n) });
+      } catch (e) { sendJSON(res, 500, { error: e.message }); }
+    }
     else if (pathname === '/api/health') {
       // P1-7 性能修复: 启动时一次性算 3 个 binExists, 缓存
       // 原: 每次 /api/health 都 fs.existsSync 3 次, 路径不变化的情况下重复 syscall
