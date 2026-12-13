@@ -37,8 +37,8 @@ export const checkUpdate = async (currentVersion, { timeoutMs = 15000 } = {}) =>
   };
 };
 
-const runTar = (args) => new Promise((resolve, reject) => {
-  const p = spawn('tar', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+const runTar = (args, cwd) => new Promise((resolve, reject) => {
+  const p = spawn('tar', args, { stdio: ['ignore', 'pipe', 'pipe'], cwd });
   let err = '';
   p.stderr.on('data', c => { err += c.toString('utf8'); });
   p.on('error', reject);
@@ -72,7 +72,7 @@ export const applyUpdate = async ({ appDir, currentVersion, log = () => {} }) =>
     fs.writeFileSync(tgz, buf);
 
     log('[update] extracting');
-    await runTar(['-xzf', tgz, '-C', tmp]);
+    await runTar(['-xzf', 'src.tgz', '-C', '.'], tmp);
     const dirs = fs.readdirSync(tmp).filter(n => {
       try { return fs.statSync(path.join(tmp, n)).isDirectory(); } catch (e) { return false; }
     });
