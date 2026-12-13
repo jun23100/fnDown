@@ -333,14 +333,8 @@ export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connect
     try { sz = fs.existsSync(p2) ? fs.statSync(p2).size : 0; } catch (e2) { /* 忽略 */ }
     if (expectedSize > 0 && sz >= expectedSize * 0.999) {
       partPath = p2;
-    } else if (partPath !== 'stream') {
-      // 最后兜底: 单流 Range 从 .part 断点续传收尾 (Quark 多线程常卡在尾段)
-      try {
-        partPath = await runNodeStream({ url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
-      } catch (e3) {
-        throw e;
-      }
     } else {
+      // 不在此处降级单流, 交由外层状态机切换更快链路
       throw e;
     }
   }
