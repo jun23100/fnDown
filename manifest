@@ -11,4 +11,4 @@ distributor_url       = https://gitee.com/wyf1015
 desktop_uidir         = ui
 desktop_applaunchname = fndown.Application
 install_dep_apps      = nodejs_v24
-checksum = a46d6aef51c80641ebcbf7d0fe663c0f
+checksum = d36af8a711b37657fe8c54fd6dfed9c5
