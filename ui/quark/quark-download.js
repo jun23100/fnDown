@@ -182,6 +182,7 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
     let winBytes = 0;
     let slowAccum = 0;
     let winInit = false;
+    let switching = false;
     const sampler = setInterval(() => {
       try {
         const st = fs.statSync(partFull);
@@ -190,14 +191,18 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const delta = Math.max(0, st.size - lastSize);
         const speed = Math.round(delta / dt);
         if (!winInit) { winBytes = st.size; winT = now; winInit = true; }
-        if (!allowSlow && !signal?.aborted) {
+        if (!switching && !allowSlow && !signal?.aborted) {
           // 快速模式: 本次尝试的长期平均速度 <50KB/s 且已跑满 30s, 或完全停滞 30s 即换链路
           const elapsed = (now - winT) / 1000;
           if (elapsed >= 30) {
             const overall = (st.size - winBytes) / Math.max(1, elapsed);
             if (overall < 50 * 1024 || (delta === 0 && now - lastChangeAt > 30000)) {
               console.log('[quark] aria2 slow/stalled, switching link');
-              try { proc.kill('SIGTERM'); } catch (e) {}
+              const p0 = proc;
+              try { p0.kill('SIGTERM'); } catch (e) {}
+              // aria2 在慢连接上收尾分片可能很久, 5s 后强杀
+              setTimeout(() => { try { if (p0.exitCode === null) p0.kill('SIGKILL'); } catch (e) {} }, 5000);
+              switching = true;
               lastChangeAt = now;
             }
           }
