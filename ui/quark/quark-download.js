@@ -111,11 +111,14 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
       if (done.has(i)) continue;
       await refreshIfStale();
       const start = i * chunkSize;
-      const end = start + chunkLen(i) - 1;
-      let ok = false, lastErr = null;
+      const need = chunkLen(i);
+      const end = start + need - 1;
+      let got = 0, ok = false, lastErr = null;
+      partial.set(i, 0);
       for (let att = 0; att < 4 && !ok; att++) {
         if (signal && signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
         if (att === 2) { try { await refresh(); } catch (e) { /* 沿用旧链接 */ } }
+        const from = start + got;
         const ctrl = new AbortController();
         const onOuterAbort = () => ctrl.abort();
         if (signal) signal.addEventListener('abort', onOuterAbort, { once: true });
@@ -125,7 +128,7 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
         try {
           const res = await fetch(curUrl, {
             headers: {
-              Range: 'bytes=' + start + '-' + end,
+              Range: 'bytes=' + from + '-' + end,
               Cookie: cookie + (curDl ? '; ' + curDl : ''),
               'User-Agent': QUARK_UA,
               Referer: 'https://pan.quark.cn/',
@@ -135,8 +138,6 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
           if (res.status === 200) throw new Error('Range not supported');
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const fd = fs.openSync(partPath, 'r+');
-          let got = 0;
-          partial.set(i, 0);
           let lastEmitAt = Date.now();
           try {
             const reader = res.body.getReader();
@@ -145,21 +146,20 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
               const r0 = await reader.read();
               if (r0.done) break;
               const v = r0.value;
-              fs.writeSync(fd, v, 0, v.length, start + got);
+              fs.writeSync(fd, v, 0, v.length, from + got);
               got += v.length;
               partial.set(i, got);
               const now0 = Date.now();
               if (now0 - lastEmitAt > 300) { lastEmitAt = now0; emit(); }
             }
           } finally { fs.closeSync(fd); }
-          if (got !== end - start + 1) throw new Error('short chunk ' + got);
+          if (got !== need) throw new Error('short chunk ' + got + '/' + need);
           partial.delete(i);
-          baseBytes += chunkLen(i);
+          baseBytes += need;
           done.add(i); saveMap(); emit();
           ok = true;
         } catch (e) {
-          partial.delete(i);
-          lastErr = signal && signal.aborted ? Object.assign(new Error('已停止'), { name: 'AbortError' }) : e;
+          lastErr = e;
           if (signal && signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
           await new Promise(r => setTimeout(r, 600));
         } finally {
@@ -167,7 +167,7 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
           if (signal) signal.removeEventListener('abort', onOuterAbort);
         }
       }
-      if (!ok) throw lastErr || new Error('分段下载失败');
+      if (!ok) { partial.delete(i); emit(); throw lastErr || new Error('分段下载失败'); }
     }
   };
   const heartbeat = setInterval(emit, 2000);
