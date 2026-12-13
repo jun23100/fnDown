@@ -68,7 +68,7 @@ const moveIntoPlace = (partPath, dest) => {
 
 const abortError = () => Object.assign(new Error('已停止'), { name: 'AbortError' });
 
-const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress }) =>
+const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress, allowSlow = false }) =>
   new Promise((resolve, reject) => {
     const hdrs = [
       '--header=Cookie: ' + cookie + (dlCookie ? '; ' + dlCookie : ''),
@@ -79,6 +79,7 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
       '-' + 'x' + connections, '-' + 's' + connections, '-k1M',
       '--file-allocation=none', '--max-tries=5', '--retry-wait=3', '-c',
       '--console-log-level=warn', '--summary-interval=1', '--allow-overwrite=true',
+      ...(allowSlow ? [] : ['--lowest-speed-limit=1M']),
       '-d', dir, '-o', partName, ...hdrs, url,
     ];
     const spawnOne = (args) => {
@@ -110,7 +111,7 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const delta = Math.max(0, st.size - lastSize);
         const speed = Math.round(delta / dt);
         if (delta > 0) lastChangeAt = now;
-        else if (now - lastChangeAt > 30000 && !signal?.aborted) {
+        else if (!allowSlow && now - lastChangeAt > 30000 && !signal?.aborted) {
           console.log('[quark] aria2 stalled 30s, restarting');
           try { proc.kill('SIGTERM'); } catch (e) {}
           lastChangeAt = now;
@@ -224,7 +225,7 @@ const runNodeStream = async ({ url, cookie, dlCookie, dir, partName, expectedSiz
  * @param {AbortSignal} [o.signal]
  * @param {(p:object)=>void} o.onProgress
  */
-export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connections = 16, expectedSize = 0, signal, onProgress }) => {
+export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connections = 16, expectedSize = 0, signal, onProgress, allowSlow = false }) => {
   const dir = path.dirname(dest);
   fs.mkdirSync(dir, { recursive: true });
   const partName = path.basename(dest) + '.part';
@@ -234,7 +235,7 @@ export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connect
   let partPath;
   try {
     if (aria2cPath && fs.existsSync(aria2cPath)) {
-      partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress });
+      partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress, allowSlow });
     } else {
       partPath = await runNodeStream({ url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
     }

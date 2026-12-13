@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.21';
+const VERSION = '0.8.22';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1661,8 +1661,9 @@ const startQuarkTask = (task) => {
 
   (async () => {
     let lastErr = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       if (ac.signal.aborted) break;
+      const allowSlow = attempt === 2;
       try {
         await downloadQuarkFile({
           client: new QuarkClient(cookie),
@@ -1672,6 +1673,7 @@ const startQuarkTask = (task) => {
           connections: Number(config.aria2cConnections) || 16,
           expectedSize: expected,
           signal: ac.signal,
+          allowSlow,
           onProgress: (p) => {
             if (task.status !== 'downloading') return;
             const bytes = Math.max(task._monoBytes || 0, Number(p.downloadedBytes) || 0);
@@ -1690,8 +1692,8 @@ const startQuarkTask = (task) => {
       } catch (e) {
         lastErr = e;
         if (ac.signal.aborted || e.name === 'AbortError') break;
-        LOG('[quark] download attempt', attempt + 1, 'failed:', e.message);
-        await new Promise(r => setTimeout(r, 1500));
+        LOG('[quark] download attempt', attempt + 1, allowSlow ? '(slow-allowed)' : '', 'failed:', e.message);
+        await new Promise(r => setTimeout(r, attempt < 2 ? 2000 : 5000));
       }
     }
     _procs.delete(task.id);
