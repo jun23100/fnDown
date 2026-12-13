@@ -99,6 +99,7 @@
 
     <!-- Filter Tabs + 搜索 (合并为一行) -->
     <div class="tabs" id="filterTabs" role="tablist" aria-label="任务状态筛选">
+      <div class="tabs-scroll">
       <button class="tab active" data-filter="all" role="tab" aria-selected="true" aria-controls="taskList" tabindex="0" aria-label="全部任务">全部 <span class="count" id="countAll">0</span></button>
       <button class="tab" data-filter="downloading" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="下载中任务">下载中 <span class="count" id="countActive">0</span></button>
       <button class="tab" data-filter="completed" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="已完成任务">已完成 <span class="count" id="countDone">0</span></button>
@@ -106,6 +107,7 @@
       <button class="tab" data-filter="paused" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="暂停任务">⏸ 暂停 <span class="count" id="countPaused">0</span></button>
       <button class="tab" data-filter="cancelled" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="取消任务">⏹ 取消 <span class="count" id="countCancelled">0</span></button>
       <div class="tab-spacer"></div>
+      </div>
       <div class="tab-search">
         <label for="searchInput" class="sr-only">搜索任务</label>
         <input type="search" id="searchInput" class="tab-search-input" placeholder="🔍 搜索 URL / 文件名..." aria-label="搜索任务">
