@@ -3928,7 +3928,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // load initial
   await loadTasks();
   // poll every 30s as fallback (SSE 主, 轮询备)
-  setInterval(loadTasks, 30000);
+  setInterval(loadTasks, 5000);
   // SSE
   startSSE();
   // health
