@@ -110,8 +110,8 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const delta = Math.max(0, st.size - lastSize);
         const speed = Math.round(delta / dt);
         if (delta > 0) lastChangeAt = now;
-        else if (now - lastChangeAt > 60000 && !signal?.aborted) {
-          console.log('[quark] aria2 stalled 60s, restarting');
+        else if (now - lastChangeAt > 30000 && !signal?.aborted) {
+          console.log('[quark] aria2 stalled 30s, restarting');
           try { proc.kill('SIGTERM'); } catch (e) {}
           lastChangeAt = now;
         }
@@ -245,6 +245,13 @@ export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connect
     try { sz = fs.existsSync(p2) ? fs.statSync(p2).size : 0; } catch (e2) { /* 忽略 */ }
     if (expectedSize > 0 && sz >= expectedSize * 0.999) {
       partPath = p2;
+    } else if (partPath !== 'stream') {
+      // 最后兜底: 单流 Range 从 .part 断点续传收尾 (Quark 多线程常卡在尾段)
+      try {
+        partPath = await runNodeStream({ url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
+      } catch (e3) {
+        throw e;
+      }
     } else {
       throw e;
     }
