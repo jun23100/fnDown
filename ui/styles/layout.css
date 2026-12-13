@@ -2151,3 +2151,85 @@ html[data-theme='light'] .sched-item.sched-completed {
   margin-left: 16px;
   padding-left: 8px;
 }
+
+/* ===== Mobile layout v0.8.53: 紧凑单列, 防止闪烁/空白 ===== */
+@media (max-width: 560px) {
+  * { -webkit-tap-highlight-color: transparent; }
+
+  /* KPI: 4 个紧凑指标一行显示 */
+  .kpi-dashboard {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 8px 0;
+  }
+  .kpi-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    padding: 7px 8px 6px;
+    min-height: 48px;
+    border-radius: 10px;
+  }
+  .kpi-icon { display: none; }
+  .kpi-label { font-size: 0.56rem; letter-spacing: 0; line-height: 1.1; }
+  .kpi-value { font-size: 0.8rem; line-height: 1.15; }
+  .kpi-spark { display: none; }
+
+  /* 工具栏: 单行横向滑动, 不换行不撑高 */
+  .toolbar {
+    width: calc(100% - 16px);
+    margin: 8px auto;
+    padding: 6px;
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    border-radius: 14px;
+  }
+  .toolbar::-webkit-scrollbar { display: none; }
+  .toolbar-group { flex-wrap: nowrap; }
+  .toolbar-divider, .toolbar-spacer { display: none; }
+  .toolbar-btn { height: 40px; min-width: 40px; padding: 0 10px; font-size: 0.95rem; }
+  .toolbar-btn .btn-text { display: none; }
+
+  /* 筛选标签: 单行横滑 */
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 0 8px;
+    margin-bottom: 10px;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 0 0 auto; padding: 7px 12px; min-height: 34px; font-size: 0.78rem; }
+  .tab-spacer { display: none; }
+  .tab-search { flex: 1 1 100%; order: 99; margin-top: 0; }
+  .tab-search-input { height: 38px; font-size: 16px; }
+
+  /* 任务卡 */
+  .task-list { gap: 8px; }
+  .task-item { padding: 10px 12px; border-radius: 12px; }
+  .task-title { font-size: 0.86rem; line-height: 1.35; }
+  .task-url-sub { font-size: 0.68rem; margin-top: 1px; }
+  .task-actions { gap: 2px; flex-shrink: 0; }
+  .task-actions .btn-icon-sm { width: 34px; height: 34px; padding: 0; font-size: 0.95rem; }
+  .task-progress { margin: 8px 0 2px; gap: 8px; }
+  .task-percent { min-width: 40px; font-size: 0.8rem; }
+  .task-meta { gap: 4px 8px; margin-top: 4px; font-size: 0.7rem; }
+  .task-elapsed { display: none; }
+
+  /* 页面留白 / 底部状态栏安全区 */
+  .main { padding: 8px; padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
+  .footer { display: none; }
+  .status-bar {
+    height: calc(32px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    font-size: 0.68rem;
+  }
+  .empty-state { padding: 28px 14px; }
+}
