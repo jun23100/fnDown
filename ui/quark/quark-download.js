@@ -183,6 +183,8 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
     let slowAccum = 0;
     let winInit = false;
     let switching = false;
+    let samplerErrShown = false;
+    let dbgAt = 0;
     const sampler = setInterval(() => {
       try {
         const st = fs.statSync(partFull);
@@ -191,6 +193,7 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const delta = Math.max(0, st.size - lastSize);
         const speed = Math.round(delta / dt);
         if (!winInit) { winBytes = st.size; winT = now; winInit = true; }
+        if (now - dbgAt > 10000) { dbgAt = now; const el=(now-winT)/1000; console.log('[quark] sample size=', st.size, 'inst=', speed, 'avg=', el>0?Math.round((st.size-winBytes)/el):0, 'allowSlow=', allowSlow, 'switching=', switching); }
         if (!switching && !allowSlow && !signal?.aborted) {
           // 快速模式: 本次尝试的长期平均速度 <50KB/s 且已跑满 30s, 或完全停滞 30s 即换链路
           const elapsed = (now - winT) / 1000;
@@ -216,7 +219,9 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
           speed,
           eta: (expectedSize && speed) ? Math.max(0, Math.round((expectedSize - st.size) / speed)) : 0,
         });
-      } catch (e) { /* 文件尚未创建 */ }
+      } catch (e) {
+        if (!samplerErrShown) { console.log('[quark] sampler stat failed:', partFull, e.message); samplerErrShown = true; }
+      }
     }, 1000);
     let proc = spawnOne(base);
     const onAbort = () => { try { proc.kill('SIGTERM'); } catch (e) {} };
