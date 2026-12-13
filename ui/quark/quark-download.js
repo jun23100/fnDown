@@ -116,6 +116,12 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
       for (let att = 0; att < 4 && !ok; att++) {
         if (signal && signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
         if (att === 2) { try { await refresh(); } catch (e) { /* 沿用旧链接 */ } }
+        const ctrl = new AbortController();
+        const onOuterAbort = () => ctrl.abort();
+        if (signal) signal.addEventListener('abort', onOuterAbort, { once: true });
+        let idleTimer = null;
+        const bumpIdle = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => ctrl.abort(), 25000); };
+        bumpIdle();
         try {
           const res = await fetch(curUrl, {
             headers: {
@@ -124,7 +130,7 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
               'User-Agent': QUARK_UA,
               Referer: 'https://pan.quark.cn/',
             },
-            signal,
+            signal: ctrl.signal,
           });
           if (res.status === 200) throw new Error('Range not supported');
           if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -135,6 +141,7 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
           try {
             const reader = res.body.getReader();
             for (;;) {
+              bumpIdle();
               const r0 = await reader.read();
               if (r0.done) break;
               const v = r0.value;
@@ -152,15 +159,21 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
           ok = true;
         } catch (e) {
           partial.delete(i);
-          lastErr = e;
+          lastErr = signal && signal.aborted ? Object.assign(new Error('已停止'), { name: 'AbortError' }) : e;
           if (signal && signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
           await new Promise(r => setTimeout(r, 600));
+        } finally {
+          clearTimeout(idleTimer);
+          if (signal) signal.removeEventListener('abort', onOuterAbort);
         }
       }
       if (!ok) throw lastErr || new Error('分段下载失败');
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, chunks) }, () => worker()));
+  const heartbeat = setInterval(emit, 2000);
+  try {
+    await Promise.all(Array.from({ length: Math.min(concurrency, chunks) }, () => worker()));
+  } finally { clearInterval(heartbeat); }
   try { fs.unlinkSync(mapPath); } catch (e) { /* 忽略 */ }
   return partPath;
 };
