@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.9';
+const VERSION = '0.8.10';
 // ── paths ──────────────────────────────────────────────────────────────
 const PKGVAR    = process.env.TRM_PKGVAR || process.env.TRIM_PKGVAR || null;
 const APPDEST   = process.env.TRIM_APPDEST || null;
@@ -675,10 +675,8 @@ const loadTasks = () => {
         // 启动时所有 downloading 重置为 pending (让用户重新触发)
         if (['downloading', 'pending', 'processing'].includes(t.status)) {
           t.status = 'paused';
-          if (t.options && t.options.kind === 'quark' && t.options._autoResume) {
-            _resumeQuarkOnBoot.push(t.id);
-          }
-        } else if (t.status === 'paused' && t.options && t.options.kind === 'quark' && t.options._autoResume) {
+          if (t.options && t.options.kind === 'quark') _resumeQuarkOnBoot.push(t.id);
+        } else if (t.status === 'paused' && t.options && t.options.kind === 'quark') {
           _resumeQuarkOnBoot.push(t.id);
         }
         tasks.set(t.id, t);
@@ -3776,7 +3774,7 @@ const main = () => {
   process.on('SIGTERM', () => { try { clearInterval(_quarkTimer); } catch (e) {} });
   process.on('SIGINT', () => { try { clearInterval(_quarkTimer); } catch (e) {} });
   // 更新/崩溃重启后: 自动续传夸克下载任务
-  if (_resumeQuarkOnBoot.length > 0) {
+  {
     const ids = _resumeQuarkOnBoot.splice(0);
     setTimeout(async () => {
       // 清理上一次进程遗留的 aria2c (更新/重启时旧进程可能仍写同一 .part)
@@ -3789,6 +3787,7 @@ const main = () => {
           await new Promise(res => setTimeout(res, 1500));
         }
       } catch (e) { LOG('[quark] cleanup orphan aria2c failed:', e.message); }
+      if (ids.length > 0) LOG('[quark] resuming', ids.length, 'task(s) after restart');
       for (const id of ids) {
         const tt = tasks.get(id);
         if (tt && tt.status === 'paused') {
