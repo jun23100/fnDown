@@ -323,6 +323,20 @@ export const createQuarkSync = (ctx) => {
         const nameKey = normalizeDedupeName(path.posix.basename(relPath)) + '|' + v.size;
         if (!shareKeys.has(nameKey)) continue;
         if (skipSet.size > 0 && isSkippedSeason(v)) { sub.ledger[key] = { taskId: '', at: Date.now(), note: 'skipped-season' }; continue; }
+        // 云盘暂存里可能残留设置起始集之前转存的文件, 建任务前再过滤一次
+        const epInfo = parseEpisodeInfo(path.posix.basename(relPath));
+        if (startEp > 0 && epInfo.episode !== null && epInfo.episode < startEp) {
+          sub.ledger[key] = { taskId: '', at: Date.now(), note: 'before-start' };
+          continue;
+        }
+        if (autoStart && epInfo.episode !== null) {
+          const sk = epInfo.season || 0;
+          const maxS = localInfo.bySeason.get(sk) || 0;
+          if (localInfo.all.has(sk + ':' + epInfo.episode) || (maxS > 0 && epInfo.episode <= maxS)) {
+            sub.ledger[key] = { taskId: '', at: Date.now(), note: 'local-exists' };
+            continue;
+          }
+        }
         const localFile = path.join(localRoot, ...relPath.split('/').map(sanitizeDir));
         try {
           if (fs.existsSync(localFile) && (v.size === 0 || fs.statSync(localFile).size >= v.size * 0.99)) {
