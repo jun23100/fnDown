@@ -2379,79 +2379,88 @@ const collectSpeedSchedule = () => {
 };
 window.collectSpeedSchedule = collectSpeedSchedule;
 
-// v0.5.0: yt-dlp 更新检查 (UI)
+// 下载引擎更新检查 (UI)
+const setYtDlpBtnBusy = (busy, label) => {
+  const btn = $('ytDlpCheckBtn');
+  if (!btn) return;
+  btn.disabled = busy;
+  btn.style.opacity = busy ? '0.55' : '';
+  if (busy) {
+    btn.dataset.prevTitle = btn.title;
+    btn.title = label || '正在检查…';
+  } else if (btn.dataset.prevTitle) {
+    btn.title = btn.dataset.prevTitle;
+  }
+};
+
 const checkYtDlpUpdateHint = async () => {
   const hint = $('ytDlpVersionHint');
   if (!hint) return;
   try {
     const r = await API.get('/api/health');
-    hint.textContent = `当前 v${r.version} · 下载引擎 ${r.ytDlpExists ? '✓' : '✗'}`;
-    if (r.aria2cExists !== undefined) {
-      hint.textContent += ` · aria2c ${r.aria2cExists ? '✓' : '✗'}`;
-    }
-    if (r.ytDlpLatest) {
-      hint.textContent += ` · GitHub 最新 ${r.ytDlpLatest}`;
-    }
+    const engine = r.ytDlpCurrent ? `v${r.ytDlpCurrent}` : (r.ytDlpExists ? '已安装' : '未安装');
+    hint.textContent = `应用 v${r.version} · 下载引擎 ${engine}`;
+    if (r.aria2cExists !== undefined) hint.textContent += ` · aria2c ${r.aria2cExists ? '✓' : '✗'}`;
+    if (r.ytDlpLatest && r.ytDlpLatest !== r.ytDlpCurrent) hint.textContent += ` · GitHub 最新 v${r.ytDlpLatest}`;
   } catch (e) {
     hint.textContent = '检测失败';
   }
 };
 window.checkYtDlpUpdateHint = checkYtDlpUpdateHint;
 
+let _ytDlpBusy = false;
 const checkYtDlpUpdateNow = async () => {
-  const hint = $('ytDlpVersionHint');
-  const badge = $('ytDlpVersionBadge');
-  if (hint) hint.textContent = '检查中…';
-  if (badge) badge.textContent = '检查中';
+  if (_ytDlpBusy) return;
+  _ytDlpBusy = true;
+  setYtDlpBtnBusy(true, '正在检查下载引擎更新…');
+  toast('正在检查下载引擎更新…', 'info', 2200);
   try {
     const r = await API.get('/api/yt-dlp/check-update');
     if (!r.latest) {
-      toast('无法获取下载引擎最新版本，请检查网络', 'warning', 3000);
-      if (hint) hint.textContent = '检测失败';
-      if (badge) badge.textContent = '--';
+      toast('无法获取下载引擎最新版本，请检查网络后重试', 'warning', 3500);
       return;
     }
     if (!r.current) {
-      if (hint) hint.textContent = `已装版本未知 · GitHub 最新 ${r.latest}`;
-      if (badge) badge.textContent = '--';
-      toast(`GitHub 最新下载引擎 v${r.latest}`, 'info', 3000);
+      toast(`未检测到已安装的下载引擎。GitHub 最新版本 v${r.latest}，可在设置中执行热更新。`, 'warning', 5000);
       return;
     }
-    const cur = r.current;
-    if (badge) badge.textContent = cur;
-    const hasNew = r.latest !== cur;
-    if (hint) hint.textContent = `当前 v${cur} · 最新 v${r.latest}${hasNew ? ' · 可更新' : ' · 已是最新'}`;
+    const cur = r.current, latest = r.latest;
+    const hasNew = latest !== cur;
+    const hint = $('ytDlpVersionHint');
+    if (hint) hint.textContent = `下载引擎 v${cur} · GitHub 最新 v${latest}${hasNew ? '（可更新）' : ''}`;
     if (!hasNew) {
-      toast(`下载引擎已是最新 v${cur}`, 'success', 2200);
+      toast(`下载引擎已是最新：v${cur}`, 'success', 2500);
       return;
     }
-    const ok = await showConfirm('更新下载引擎', `当前 v${cur} → 最新 v${r.latest}。
-是否下载并热更新内置下载引擎？（不影响正在下载的任务）`);
-    if (ok) await ytDlpHotUpdate();
+    const ok = await showConfirm('更新下载引擎',
+      `当前 v${cur} → 最新 v${latest}
+
+将下载并替换内置下载引擎（约 40MB）。正在进行的下载任务不受影响，更新在下一次启动下载时生效。`);
+    if (!ok) return;
+    toast(`正在下载并更新下载引擎 v${latest}…`, 'info', 60000);
+    await ytDlpHotUpdate(latest);
+    checkYtDlpUpdateHint();
   } catch (e) {
-    toast('检查失败：' + e.message, 'error', 4000);
+    toast('检查下载引擎更新失败：' + e.message, 'error', 4500);
+  } finally {
+    _ytDlpBusy = false;
+    setYtDlpBtnBusy(false);
   }
 };
 
-const ytDlpHotUpdate = async () => {
-  const badge = $('ytDlpVersionBadge');
-  if (badge) badge.textContent = '更新中';
+const ytDlpHotUpdate = async (targetVer) => {
   try {
-    const r = await API.post('/api/yt-dlp/hot-update');
-    // P2-10: 成功以 r.ok 为准; version 缺失仍算成功, 只是暂时显示未知 (不能用 r.ok && r.version 误判失败)
+    const r = await API.post('/api/yt-dlp/hot-update', {}, 180000);
     if (r.ok) {
-      const ver = r.version || '未知版本';
-      toast(`下载引擎已热更新至 ${ver}`, 'success', 5000);
-      if (badge) badge.textContent = r.version || '--';
-      // 刷新设置里的 hint (原只更新 badge, hint 停留旧状态)
-      checkYtDlpUpdateHint();
-    } else {
-      toast('热更新失败', 'error');
-      if (badge) badge.textContent = '--';
+      const ver = r.version || targetVer || '未知版本';
+      toast(`下载引擎已更新至 v${ver}`, 'success', 4000);
+      return true;
     }
+    toast('下载引擎更新失败，请稍后重试', 'error', 4000);
+    return false;
   } catch (e) {
-    toast('热更新失败: ' + e.message, 'error', 5000);
-    if (badge) badge.textContent = '--';
+    toast('下载引擎更新失败：' + e.message, 'error', 5000);
+    return false;
   }
 };
 window.checkYtDlpUpdateNow = checkYtDlpUpdateNow;
@@ -3985,7 +3994,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const h = await API.get('/api/health');
     if (h.ytDlpExists) $('headerSubtitle').textContent = `fnDown · 视频下载器 · ffmpeg ${h.ffmpegExists ? '✓' : '✗'}`;
     if (h.version) $('headerVersion').textContent = 'v' + h.version;
-    if (h.ytDlpCurrent !== undefined && h.ytDlpCurrent) $('ytDlpVersionBadge').textContent = h.ytDlpCurrent;
   } catch (e) {}
   checkAppUpdateSilent();
   // 入场动画 (KPI 卡片依次飞入 + 工具栏淡入)
