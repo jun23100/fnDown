@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.17';
+const VERSION = '0.8.18';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1671,7 +1671,7 @@ const startQuarkTask = (task) => {
             const bytes = Math.max(task._monoBytes || 0, Number(p.downloadedBytes) || 0);
             task._monoBytes = bytes;
             task.downloadedBytes = bytes;
-            if (p.totalBytes) task.totalBytes = Math.max(task.totalBytes || 0, p.totalBytes);
+            if (p.totalBytes > 0) task.totalBytes = p.totalBytes;
             task.progress = task.totalBytes ? Math.min(99, Math.floor(bytes * 100 / task.totalBytes)) : (Number(p.progress) || 0);
             task.speed = p.speed;
             task.eta = p.eta;

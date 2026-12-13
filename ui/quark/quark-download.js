@@ -35,6 +35,30 @@ export const parseAriaSummary = (line) => {
   };
 };
 
+// 用 Range 请求探测直链真实文件大小 (以 CDN 的 Content-Range 为准)
+const probeRealSize = async (url, cookie, dlCookie) => {
+  try {
+    const headers = {
+      Cookie: cookie + (dlCookie ? '; ' + dlCookie : ''),
+      'User-Agent': QUARK_UA,
+      Referer: 'https://pan.quark.cn/',
+      Range: 'bytes=0-0',
+    };
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+    const cr = res.headers.get('content-range');
+    if (cr) {
+      const m = String(cr).match(/\/(\d+)\s*$/);
+      if (m) return Number(m[1]) || 0;
+    }
+    const cl = Number(res.headers.get('content-length')) || 0;
+    if (res.status === 206 && cl === 1) {
+      const m2 = String(cr || '').match(/\/(\d+)/);
+      return m2 ? Number(m2[1]) : 0;
+    }
+    return cl;
+  } catch (e) { return 0; }
+};
+
 const moveIntoPlace = (partPath, dest) => {
   try { fs.renameSync(partPath, dest); } catch (e) {
     try { fs.copyFileSync(partPath, dest); fs.unlinkSync(partPath); } catch (e2) { throw e2; }
@@ -205,11 +229,25 @@ export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connect
   fs.mkdirSync(dir, { recursive: true });
   const partName = path.basename(dest) + '.part';
   const { url, dlCookie } = await client.downloadUrl(fid);
+  const realTotal = await probeRealSize(url, client.cookie, dlCookie);
+  if (realTotal > 0) expectedSize = realTotal;
   let partPath;
-  if (aria2cPath && fs.existsSync(aria2cPath)) {
-    partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress });
-  } else {
-    partPath = await runNodeStream({ url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
+  try {
+    if (aria2cPath && fs.existsSync(aria2cPath)) {
+      partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress });
+    } else {
+      partPath = await runNodeStream({ url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
+    }
+  } catch (e) {
+    // 下载器报错时, 若 .part 已达到直链真实大小, 视为已完成
+    const p2 = path.join(dir, partName);
+    let sz = 0;
+    try { sz = fs.existsSync(p2) ? fs.statSync(p2).size : 0; } catch (e2) { /* 忽略 */ }
+    if (expectedSize > 0 && sz >= expectedSize * 0.999) {
+      partPath = p2;
+    } else {
+      throw e;
+    }
   }
   moveIntoPlace(partPath, dest);
   return dest;
