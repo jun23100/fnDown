@@ -18,6 +18,11 @@ const syncManifestVersion = (appDir, version) => {
     path.join(appDir, 'manifest'),
     path.join(appDir, '..', 'manifest'),
     path.join(path.dirname(appDir), 'manifest'),
+    '/var/apps/fndown/manifest',
+    '/var/apps/fndown/target/manifest',
+    '/var/apps/fndown/current/manifest',
+    '/vol1/@appcenter/fndown/manifest',
+    '/vol1/@appcenter/fndown/target/manifest',
   ];
   for (const f of candidates) {
     try {
