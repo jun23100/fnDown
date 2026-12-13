@@ -394,8 +394,15 @@ export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connect
   const realTotal = await probeRealSize(url, client.cookie, dlCookie);
   if (realTotal > 0) expectedSize = realTotal;
   let partPath;
+  // 旧 .part 已接近完成时, 分段模式改为 aria2 慢速续传, 避免从 0 重下丢失已有进度
+  let legacySize = 0;
+  try { legacySize = fs.statSync(path.join(dir, partName)).size; } catch (e) { /* 无旧 part */ }
+  const resumeLegacy = expectedSize > 0 && legacySize >= expectedSize * 0.9 && aria2cPath && fs.existsSync(aria2cPath);
   try {
-    if (mode === 'chunked') {
+    if (mode === 'chunked' && resumeLegacy) {
+      console.log('[quark] legacy part', legacySize, '/', expectedSize, '→ aria2 slow resume');
+      partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress, allowSlow: true });
+    } else if (mode === 'chunked') {
       partPath = await runChunkedFetch({ client, fid, url, cookie: client.cookie, dlCookie, dir, partName: partName + '.chunked', expectedSize, signal, onProgress });
     } else if (aria2cPath && fs.existsSync(aria2cPath)) {
       partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress, allowSlow });
