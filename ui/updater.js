@@ -11,6 +11,26 @@ export const GITHUB_REPO = 'jun23100/fnDown';
 const RAW_PKG = `https://raw.githubusercontent.com/${GITHUB_REPO}/master/package.json`;
 const TARBALL = `https://codeload.github.com/${GITHUB_REPO}/tar.gz/refs/heads/master`;
 
+
+// 自更新时同步 fnOS manifest 版本号, 让应用中心显示与实际一致
+const syncManifestVersion = (appDir, version) => {
+  const candidates = [
+    path.join(appDir, 'manifest'),
+    path.join(appDir, '..', 'manifest'),
+    path.join(path.dirname(appDir), 'manifest'),
+  ];
+  for (const f of candidates) {
+    try {
+      if (!fs.existsSync(f)) continue;
+      const t = fs.readFileSync(f, 'utf8');
+      const n = t.replace(/^version\s*=\s*.*$/m, 'version               = ' + version);
+      if (n !== t) fs.writeFileSync(f, n);
+      return f;
+    } catch (e) { /* 尝试下一个位置 */ }
+  }
+  return '';
+};
+
 const cmpVersion = (a, b) => {
   const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
   const pb = String(b || '0').split('.').map(n => parseInt(n, 10) || 0);
@@ -99,8 +119,9 @@ export const applyUpdate = async ({ appDir, currentVersion, log = () => {} }) =>
     log('[update] applying ui files');
     copyTree(srcUi, destUi, { skipNames: ['bin'] });
 
+    const manifestPath = syncManifestVersion(appDir, newVersion);
     fs.writeFileSync(path.join(appDir, '.update-info.json'),
-      JSON.stringify({ version: newVersion, repo: GITHUB_REPO, appliedAt: Date.now() }, null, 2));
+      JSON.stringify({ version: newVersion, repo: GITHUB_REPO, appliedAt: Date.now(), manifest: manifestPath }, null, 2));
 
     // 只保留最近一个备份
     for (const n of fs.readdirSync(appDir)) {
@@ -108,7 +129,7 @@ export const applyUpdate = async ({ appDir, currentVersion, log = () => {} }) =>
         try { fs.rmSync(path.join(appDir, n), { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
       }
     }
-    return { version: newVersion };
+    return { version: newVersion, manifest: manifestPath };
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
   }

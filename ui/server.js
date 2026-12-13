@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.13';
+const VERSION = '0.8.14';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1744,6 +1744,16 @@ let _quarkCapCache = { at: 0, data: null };
 // 从 GitHub 更新应用 (仅覆盖 ui/, 保留 ui/bin 下的 yt-dlp 二进制)
 // ══════════════════════════════════════════════════════════════════
 const APP_UPDATE_DIR = APPDEST || TARGET_DIR;
+const readPkgManifestVersion = () => {
+  for (const f of [path.join(APP_UPDATE_DIR, 'manifest'), path.join(APP_UPDATE_DIR, '..', 'manifest')]) {
+    try {
+      if (!fs.existsSync(f)) continue;
+      const m = fs.readFileSync(f, 'utf8').match(/^version\s*=\s*(\S+)/m);
+      if (m) return m[1];
+    } catch (e) { /* 忽略 */ }
+  }
+  return '';
+};
 let _appUpdateCache = { at: 0, info: null };
 let _appUpdating = false;
 
@@ -3579,7 +3589,7 @@ const startAISummary = async (url) => {
       // P1-7 性能修复: 启动时一次性算 3 个 binExists, 缓存
       // 原: 每次 /api/health 都 fs.existsSync 3 次, 路径不变化的情况下重复 syscall
       sendJSON(res, 200, { ok: true, arch: ARCH, processArch: process.arch, ytDlpBin: YT_DLP_BIN, ytDlpExists: _binExists.ytDlp, ffmpegExists: _binExists.ffmpeg, aria2cExists: _binExists.aria2c, ytDlpCurrent: _ytDlpCurrentVersion,
-      ytDlpLatest: _ytDlpLatestVersion, version: VERSION });
+      ytDlpLatest: _ytDlpLatestVersion, version: VERSION, pkgVersion: readPkgManifestVersion() });
     } else if (pathname === '/api/events') {
       handleSSE(req, res);
     }
