@@ -85,6 +85,23 @@ const seedDoneFromAria2 = (aria2Path, total, chunkSize, chunks, chunkLen) => {
   return out;
 };
 
+// 速度平滑: 4 秒滑动窗口, 无增长时保持窗口内平均, 超窗后归零
+const makeSpeedMeter = (windowMs = 4000) => {
+  const samples = [];
+  let peak = 0;
+  return (bytes) => {
+    const now = Date.now();
+    bytes = Math.max(bytes, peak);  // aria2 汇总行可能滞后于实际大小, 避免速度回落为 0
+    peak = bytes;
+    if (!samples.length || samples[samples.length - 1].b !== bytes) samples.push({ t: now, b: bytes });
+    while (samples.length > 2 && now - samples[0].t > windowMs) samples.shift();
+    const first = samples[0];
+    const dt = (now - first.t) / 1000;
+    if (dt < 0.5 || bytes <= first.b) return 0;
+    return Math.round((bytes - first.b) / dt);
+  };
+};
+
 // 分段并发下载: 每段独立 Range 请求, 失败自动刷新直链重试 (专门对付尾段卡死)
 const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partName, expectedSize, concurrency = 16, chunkSize = 2 * 1024 * 1024, signal, onProgress }) => {
   const total = Number(expectedSize) || 0;
@@ -124,13 +141,11 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
     return refreshing;
   };
   const refreshIfStale = async () => { if (Date.now() - lastRefresh > 20000) await refresh(); };
-  let next = 0, lastT = Date.now(), lastBytes = baseBytes;
+  let next = 0;
+  const speedMeter = makeSpeedMeter(4000);
   const emit = () => {
-    const now = Date.now();
     const nowBytes = currentBytes();
-    const dt = Math.max(0.2, (now - lastT) / 1000);
-    const speed = Math.max(0, Math.round((nowBytes - lastBytes) / dt));
-    lastT = now; lastBytes = nowBytes;
+    const speed = speedMeter(nowBytes);
     onProgress({ downloadedBytes: nowBytes, totalBytes: total, progress: Math.min(99, Math.floor(nowBytes * 100 / total)), speed, eta: speed ? Math.round((total - nowBytes) / speed) : 0 });
   };
   emit();
@@ -233,6 +248,7 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
       ...(allowSlow ? [] : ['--lowest-speed-limit=1M']),
       '-d', dir, '-o', partName, ...hdrs, url,
     ];
+    const speedMeter = makeSpeedMeter(4000);
     const spawnOne = (args) => {
       const proc = spawn(aria2cPath, args, { windowsHide: true });
       let buf = '';
@@ -242,7 +258,9 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         buf = parts.pop() || '';
         for (const line of parts) {
           const p = parseAriaSummary(line);
-          if (p) onProgress(p);
+          if (!p) continue;
+          const sp = speedMeter(p.downloadedBytes);
+          onProgress({ ...p, speed: sp, eta: (expectedSize && sp) ? Math.max(0, Math.round((expectedSize - p.downloadedBytes) / sp)) : 0 });
         }
       };
       proc.stdout.on('data', feed);
@@ -267,7 +285,7 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const now = Date.now();
         const dt = Math.max(0.2, (now - lastT) / 1000);
         const delta = Math.max(0, st.size - lastSize);
-        const speed = Math.round(delta / dt);
+        const speed = speedMeter(st.size);
         if (!winInit) { winBytes = st.size; winT = now; winInit = true; }
         if (now - dbgAt > 10000) { dbgAt = now; const el=(now-winT)/1000; console.log('[quark] sample size=', st.size, 'inst=', speed, 'avg=', el>0?Math.round((st.size-winBytes)/el):0, 'allowSlow=', allowSlow, 'switching=', switching); }
         if (!switching && !allowSlow && !signal?.aborted) {
