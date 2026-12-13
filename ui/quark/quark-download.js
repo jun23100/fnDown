@@ -93,8 +93,9 @@ const makeSpeedMeter = (windowMs = 4000) => {
     const now = Date.now();
     bytes = Math.max(bytes, peak);  // aria2 汇总行可能滞后于实际大小, 避免速度回落为 0
     peak = bytes;
-    if (!samples.length || samples[samples.length - 1].b !== bytes) samples.push({ t: now, b: bytes });
+    samples.push({ t: now, b: bytes });  // 每次心跳都记样本, 窗口按真实时间平均
     while (samples.length > 2 && now - samples[0].t > windowMs) samples.shift();
+    if (samples.length > 120) samples.splice(0, samples.length - 120);
     const first = samples[0];
     const dt = (now - first.t) / 1000;
     if (dt < 0.5 || bytes <= first.b) return 0;
