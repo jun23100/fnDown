@@ -1,4 +1,4 @@
-fnytdlp 使用教程
+fnDown 使用教程
 
 飞牛 NAS 上的视频下载器，集成 yt-dlp，支持 1000+ 视频站点一键下载。
 
@@ -19,15 +19,15 @@ fnytdlp 使用教程
 
 a. 在 FnOS 应用中心安装
 
-1. 下载 fnytdlp.fpk
+1. 下载 fndown.fpk
 2. 进入飞牛NAS -> 应用中心 -> 手动安装 -> 选择 fpk 文件
 3. 安装后应用中心启动应用
 4. 首次使用点击右下角的"设置"图标，配置下载路径
 
 b. 直接运行（开发调试）
 
-cd /path/to/fnytdlp
-TRM_PKGVAR=/tmp/fnytdlp-test PORT=19634 node ui/server.js
+cd /path/to/fndown
+TRM_PKGVAR=/tmp/fndown-test PORT=19634 node ui/server.js
 
 然后浏览器访问 http://localhost:19634
 
@@ -41,7 +41,7 @@ c. 版本号
 
 用 ASCII 示意图说明（在实际应用中可视化展示）：
 
-头部: 左侧显示应用 logo 和名称 "fnytdlp · yt-dlp 视频下载器"，
+头部: 左侧显示应用 logo 和名称 "fnDown · yt-dlp 视频下载器"，
       中间是实时时钟（24小时制 + 日期），
       右侧有主题切换按钮和赞助按钮。
 
@@ -131,7 +131,7 @@ music_offtopic -> 非音乐内容
 
 4.1 基本设置
 
-下载路径          -> 视频保存目录（建议 /volX/1000/fnytdlp/）
+下载路径          -> 视频保存目录（建议 /volX/1000/fndown/）
 同时下载任务数    -> 最多同时下载几个任务（默认 3）
 分片并发数        -> 单个文件分片下载的线程数（默认 4）
 默认格式          -> yt-dlp 格式表达式（默认 bv*+ba/b）
@@ -326,7 +326,7 @@ Q: 应用打不开/报错？
 
 1. 确认已在 fnOS 应用中心启动应用
 2. 在应用中心重启应用（不是刷新页面，需要重启进程）
-3. 检查 /vol3/@appdata/fnytdlp/info.log 查看错误日志
+3. 检查 /vol3/@appdata/fndown/info.log 查看错误日志
 
 ----------------------------------------------------
 

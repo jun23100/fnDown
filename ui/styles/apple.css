@@ -93,7 +93,7 @@ input[type="checkbox"], input[type="radio"] {
               0 4px 24px hsl(220, 4%, 0% / 0.18);
 }
 /* 弹窗 — 实底快速 + 更强阴影 (不能加 backdrop-filter: CEF 键盘弹出白遮罩 bug,
-   见 fnytdlp input-focused 修复). 层级靠阴影+玻璃 header 表达 */
+   见 fndown input-focused 修复). 层级靠阴影+玻璃 header 表达 */
 .modal-overlay .modal,
 .modal-content {
   background: var(--bg-elevated);     /* 实底, 防键盘渲染 bug */

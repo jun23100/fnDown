@@ -1,12 +1,12 @@
 {
     ".url": {
-        "fnytdlp.Application": {
-            "title": "视频下载器",
+        "fndown.Application": {
+            "title": "fnDown",
             "icon": "images/icon_{0}.png",
             "type": "iframe",
-            "url": "/app/fnytdlp",
-            "gatewaySocket": "fnytdlp.sock",
-            "gatewayPrefix": "/app/fnytdlp",
+            "url": "/app/fndown",
+            "gatewaySocket": "fndown.sock",
+            "gatewayPrefix": "/app/fndown",
             "allUsers": true,
             "control": {"accessPerm": "editable"}
         }

@@ -1,19 +1,19 @@
 /**
- * fnytdlp 前端
+ * fndown 前端
  * - 复用 fnm3u8dl 的 8 项 UI 模式 (KPI / Toolbar / Task Card / Settings modal / Cookie modal)
  * - API 调用 fetch + SSE 实时进度
  */
 
 'use strict';
 
-console.log('[fnytdlp] main.js loaded, version=0.6.1');
+console.log('[fndown] main.js loaded, version=0.6.1');
 
 // ── API client (统一网关模式) ──────────────────────────────────────
-const GATEWAY_BASE = (typeof window !== 'undefined' && window.GATEWAY_BASE) || (self.location?.pathname?.startsWith('/app/') ? '/app/fnytdlp' : '');
+const GATEWAY_BASE = (typeof window !== 'undefined' && window.GATEWAY_BASE) || (self.location?.pathname?.startsWith('/app/') ? '/app/fndown' : '');
 const API = {
   _url(path) {
     // 绝对路径: 直接拼 GATEWAY_BASE + path
-    // 例: '/app/fnytdlp' + '/api/tasks' = '/app/fnytdlp/api/tasks'
+    // 例: '/app/fndown' + '/api/tasks' = '/app/fndown/api/tasks'
     return GATEWAY_BASE + (path.startsWith('/') ? path : '/' + path);
   },
   async _fetch(url, options, timeoutMs = 30000) {
@@ -42,7 +42,7 @@ const API = {
       throw e;
     }
   },
-  async post(path, body) {
+  async post(path, body, timeoutMs = 30000) {
     const url = this._url(path);
     try {
       const r = await this._fetch(url, {
@@ -50,7 +50,7 @@ const API = {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify(body || {}),
-      });
+      }, timeoutMs);
       if (!r.ok) {
         let errMsg = 'HTTP ' + r.status;
         try { const j = await r.json(); if (j && j.error) errMsg = j.error; } catch (e) {}
@@ -204,15 +204,17 @@ const setLoading = (btn, loading) => {
 // ── modal helpers ──────────────────────────────────────────────────
 const showModal = (id) => {
   const el = $(id);
-  console.log('[fnytdlp] showModal(' + id + ') el=', el ? el.tagName + '.' + el.className : 'NULL');
+  console.log('[fndown] showModal(' + id + ') el=', el ? el.tagName + '.' + el.className : 'NULL');
   if (el) {
     el.classList.add('active');
+    // 打开添加任务弹窗时重绑质量/容器按钮 (DOM 0 级, 防动态重建丢失绑定)
+    if (id === 'addTaskModal' && typeof bindPresetBtns === 'function') bindPresetBtns();
     // 弹窗入场动画
     if (typeof animateModalIn === 'function') {
       setTimeout(() => animateModalIn(id), 10);
     }
-    console.log('[fnytdlp]   → classList after:', Array.from(el.classList).join(','));
-    console.log('[fnytdlp]   → display:', getComputedStyle(el).display);
+    console.log('[fndown]   → classList after:', Array.from(el.classList).join(','));
+    console.log('[fndown]   → display:', getComputedStyle(el).display);
     // a11y: 焦点陷阱 + Escape 关闭
     el._escListener = (e) => { if (e.key === 'Escape') hideModal(id); };
     document.addEventListener('keydown', el._escListener);
@@ -284,13 +286,13 @@ const toggleTheme = () => {
   _themeIdx = (_themeIdx + 1) % THEMES.length;
   const t = THEMES[_themeIdx];
   document.documentElement.dataset.theme = t;
-  try { localStorage.setItem('fnytdlp_theme', t); } catch (e) {}
+  try { localStorage.setItem('fndown_theme', t); } catch (e) {}
   $('themeBtn').textContent = t === 'dark' ? '🌙' : '☀️';
 };
 window.toggleTheme = toggleTheme;
 // 启动时恢复主题
 try {
-  const saved = localStorage.getItem('fnytdlp_theme');
+  const saved = localStorage.getItem('fndown_theme');
   if (saved && THEMES.includes(saved) && !window._config?.themeFollowSystem) {
     _themeIdx = THEMES.indexOf(saved);
     document.documentElement.dataset.theme = saved;
@@ -377,6 +379,123 @@ const selectContainer = (containerId) => {
   });
 };
 window.selectContainer = selectContainer;
+
+// ── 单链接解析数据 → 质量下拉框 ─────────────────────────────
+// 从 /api/info 返回的 formats 提取实际分辨率/音频档位, 生成下拉框
+// 用户选择后写入 addFormatCustom → options.format 优先 → yt-dlp -f
+const renderQualitySelect = (formats) => {
+  const wrap = $('qualitySelectWrap');
+  const sel = $('qualitySelect');
+  if (!wrap || !sel || !formats || formats.length === 0) {
+    if (wrap) wrap.style.display = 'none';
+    return;
+  }
+  // 提取视频档 (按 height 降序去重) + 音频档 (audio only)
+  const vids = new Map();   // height -> {formatId, codec, fps, ext}
+  const auds = [];          // audio-only
+  for (const f of formats) {
+    if (!f || f.ext === 'mhtml') continue;
+    if (f.height && Number(f.height) > 0) {
+      const h = Number(f.height);
+      // 优先 combined (既有视频又有音频), 其次保留首个视频流
+      const isCombined = f.vcodec && f.vcodec !== 'none' && f.acodec && f.acodec !== 'none';
+      if (!vids.has(h) || isCombined) {
+        vids.set(h, {
+          formatId: String(f.formatId),
+          codec: (f.vcodec && f.vcodec !== 'none') ? f.vcodec : '',
+          fps: f.fps ? f.fps + 'fps' : '',
+          ext: f.ext,
+          combined: !!isCombined,
+        });
+      }
+    } else if ((!f.vcodec || f.vcodec === 'none') && f.acodec && f.acodec !== 'none') {
+      auds.push({
+        formatId: String(f.formatId),
+        abr: f.abr ? f.abr + 'k' : (f.tbr ? f.tbr + 'k' : ''),
+        codec: f.acodec, ext: f.ext,
+      });
+    }
+  }
+  const heights = [...vids.keys()].sort((a, b) => b - a);
+  const hasMeaningful = heights.length > 0 || auds.length > 0;
+  if (!hasMeaningful) { wrap.style.display = 'none'; return; }
+  // 最佳音频 formatId (用于 video-only 配对)
+  const bestAudioId = auds.length > 0 ? auds[0].formatId : '';
+
+  let opts = '<option value="">🎬 自动（按质量预设）</option>';
+  const heightLabel = { 2160: '4K', 1440: '2K', 1080: '1080p', 720: '720p', 480: '480p', 360: '360p' };
+  for (const h of heights) {
+    const v = vids.get(h);
+    const label = `${heightLabel[h] || h + 'p'}${v.codec ? ' · ' + codecShort(v.codec) : ''}${v.fps ? ' · ' + v.fps : ''}`;
+    // value: combined 直接用该 formatId; video-only 拼最佳音频
+    const val = (v.combined || !bestAudioId) ? v.formatId : `${v.formatId}+${bestAudioId}`;
+    opts += `<option value="${esc(val)}">🎬 ${esc(label)}</option>`;
+  }
+  // 音频档 (选择后按音频下载)
+  const bestAud = auds[0];
+  if (bestAud) {
+    const alabel = `音频${bestAud.abr ? ' ' + bestAud.abr : ''}${bestAud.codec ? ' · ' + bestAud.codec : ''}`;
+    opts += `<option value="${esc(bestAud.formatId)}">🎧 ${esc(alabel)}</option>`;
+  }
+  // 完整格式选择 (透传 yt-dlp 原生语法)
+  opts += `<option value="__full">🔬 自定义(高级选项里填)</option>`;
+  sel.innerHTML = opts;
+  // 清空之前的选择 (重新解析后不残留)
+  const cst = $('addFormatCustom');
+  if (cst) cst.value = '';
+  sel.value = '';
+  wrap.style.display = 'block';
+};
+
+// 改变下拉框 → 写入 addFormatCustom (options.format 通路)
+const onQualitySelectChange = () => {
+  const sel = $('qualitySelect');
+  const cst = $('addFormatCustom');
+  if (!sel || !cst) return;
+  const v = sel.value;
+  if (v === '__full') { cst.value = ''; toast('在下方高级选项「自定义格式」里填写', 'info'); }
+  else { cst.value = v; }
+};
+window.onQualitySelectChange = onQualitySelectChange;
+window.renderQualitySelect = renderQualitySelect;
+
+const codecShort = (c) => {
+  const m = String(c).match(/^(av01|avc1?|h\.?264|h\.?265|hevc|vp9|vp8)/i);
+  return m ? m[1].toLowerCase().replace('avc1', 'h264').replace('hevc', 'h265') : String(c).slice(0, 6);
+};
+
+// DOM 0 级直接绑定兜底 (fnOS WebView: inline onclick 失效 + rewire 可能未跑到)
+// 不依赖 rewireInlineOnclick, 点击必触发; 幂等函数双绑无害
+const bindPresetBtns = () => {
+  document.querySelectorAll('.quality-btn').forEach(b => {
+    if (b._presetWired) return;
+    b.onclick = () => selectQuality(b.dataset.quality);
+    b._presetWired = true;
+  });
+  document.querySelectorAll('.container-btn').forEach(b => {
+    if (b._presetWired) return;
+    b.onclick = () => selectContainer(b.dataset.container);
+    b._presetWired = true;
+  });
+  // 质量下拉框 DOM 0 级 onchange 兜底 (inline onchange 在 fnOS WebView 可能失效)
+  const sel = $('qualitySelect');
+  if (sel) {
+    if (!sel._qualitySelWired) {
+      sel.onchange = onQualitySelectChange;
+      sel._qualitySelWired = true;
+    }
+  }
+  // FFmpeg 检测按钮 DOM 0 级点击兜底 (用 window 属性避免 TDZ: detectFfmpegNow 定义在后)
+  const ffBtn = $('detectFfmpegBtn');
+  if (ffBtn && typeof window.detectFfmpegNow === 'function') {
+    if (!ffBtn._ffWired) {
+      ffBtn.onclick = () => window.detectFfmpegNow();
+      ffBtn._ffWired = true;
+    }
+  }
+};
+window.bindPresetBtns = bindPresetBtns;
+bindPresetBtns();
 
 // 版权年份
 document.addEventListener('DOMContentLoaded', () => {
@@ -722,15 +841,7 @@ const renderTasks = () => {
   const list = $('taskList');
   // M-3: 搜索 + 状态筛选
   const query = ($('searchInput')?.value || '').trim().toLowerCase();
-  // v0.5.0: 扩展 filter 支持 video/audio (按 ext 推断)
-  let byFilter;
-  if (currentFilter === 'video' || currentFilter === 'audio') {
-    byFilter = tasks.filter(t => (t.ext || '').toLowerCase().match(/^(mp4|mkv|webm|m4v|flv|avi|mov)$/i) ? currentFilter === 'video'
-                                   : (t.ext || '').toLowerCase().match(/^(mp3|m4a|opus|flac|wav|aac|ogg)$/i) ? currentFilter === 'audio'
-                                   : false);
-  } else {
-    byFilter = currentFilter === 'all' ? tasks : tasks.filter(t => t.status === currentFilter);
-  }
+  let byFilter = currentFilter === 'all' ? tasks : tasks.filter(t => t.status === currentFilter);
   // 兼容新状态: retry-scheduled 归入 pending 显示
   if (currentFilter === 'all') {
     byFilter = tasks.filter(t => !['retry-scheduled'].includes(t.status));
@@ -830,11 +941,6 @@ const renderTasks = () => {
   $('countError').textContent = tasks.filter(t => t.status === 'error').length;
   if ($('countPaused')) $('countPaused').textContent = tasks.filter(t => t.status === 'paused').length;
   if ($('countCancelled')) $('countCancelled').textContent = tasks.filter(t => t.status === 'cancelled').length;
-  // v0.5.0: 视频/音频 tab count
-  const _vidExt = /^(mp4|mkv|webm|m4v|flv|avi|mov)$/i;
-  const _audExt = /^(mp3|m4a|opus|flac|wav|aac|ogg)$/i;
-  if ($('countVideo')) $('countVideo').textContent = tasks.filter(t => _vidExt.test(t.ext || '')).length;
-  if ($('countAudio')) $('countAudio').textContent = tasks.filter(t => _audExt.test(t.ext || '')).length;
   // M-7: 批量操作栏显隐 + 全选状态
   const _sel = $('selectAllCheckbox');
   if (_sel) {
@@ -954,10 +1060,10 @@ const renderTask = (t) => {
 const rewireInlineOnclick = (root) => {
   const scope = root || document;
   scope.querySelectorAll('[onclick]:not(#settingsBtn):not([data-no-rewire])').forEach(el => {
-    // P0-3 性能修复: 跳过已劫持的元素 (el._fnytdlpWired 标记)
+    // P0-3 性能修复: 跳过已劫持的元素 (el._fndownWired 标记)
     // 全表 8 按钮/任务 × 50 任务 = 400 次 new Function 构造, 每次重渲都跑
     // 改为幂等: 已劫持的 element 跳过 removeAttribute/addEventListener
-    if (el._fnytdlpWired) return;
+    if (el._fndownWired) return;
     const attr = el.getAttribute('onclick');
     if (!attr) return;
     el.removeAttribute('onclick');
@@ -991,11 +1097,11 @@ const rewireInlineOnclick = (root) => {
           new Function('event', attr).call(this, e);
         }
       } catch(err) {
-        console.error('[fnytdlp] onclick err:', attr, err);
+        console.error('[fndown] onclick err:', attr, err);
       }
     });
     // 标记已劫持
-    el._fnytdlpWired = true;
+    el._fndownWired = true;
   });
 };
 window.rewireInlineOnclick = rewireInlineOnclick;
@@ -1010,12 +1116,12 @@ const startRewireObserver = () => {
     const mo = new MutationObserver(() => {
       // 只 rewire 那些带 onclick 但还没被劫持的元素, 次数受限防抖动
       document.querySelectorAll('[onclick]:not(#settingsBtn):not([data-no-rewire])').forEach(el => {
-        if (!el._fnytdlpWired) rewireInlineOnclick(el);
+        if (!el._fndownWired) rewireInlineOnclick(el);
       });
     });
     mo.observe(document.body, { childList: true, subtree: true });
     window._rewireObserver = mo; // 便于 cleanup 用
-  } catch (e) { console.warn('[fnytdlp] MutationObserver init failed', e); }
+  } catch (e) { console.warn('[fndown] MutationObserver init failed', e); }
 };
 window.startRewireObserver = startRewireObserver;
 
@@ -1131,7 +1237,7 @@ const loadCookieSelect = async () => {
 window.loadCookieSelect = loadCookieSelect;
 
 const showAddTaskModal = () => {
-  console.log('[fnytdlp] showAddTaskModal() called');
+  console.log('[fndown] showAddTaskModal() called');
   $('addUrls').value = '';
   $('addFormatCustom').value = '';
   // 清除格式 pill 选中状态
@@ -1237,6 +1343,13 @@ const parseUrls = async () => {
     `;
     // 自动检测播放列表
     setTimeout(parsePlaylist, 100);
+    // 单链接: 根据解析数据生成质量下拉框 (多链接时不生成)
+    if (urls.length === 1) {
+      renderQualitySelect(info.formats || []);
+    } else {
+      const wq = $('qualitySelectWrap');
+      if (wq) wq.style.display = 'none';
+    }
   } catch (e) {
     $('addPreview').textContent = '❌ 解析失败: ' + e.message;
   }
@@ -1888,6 +2001,7 @@ const showSettingsModal = async () => {
   $('setAudioFormat').value = cfg.audioFormat || '';
   $('setAudioQuality').value = cfg.audioQuality || '';
   $('setMergeOutputFormat').value = cfg.mergeOutputFormat || '';
+  if ($('setFfmpegPath')) $('setFfmpegPath').value = cfg.ffmpegPath || '';
   $('setConvertSubs').value = cfg.convertSubs || '';
   $('setDownloadArchive').value = cfg.downloadArchive || '';
   $('setMaxDownloads').value = cfg.maxDownloads || 0;
@@ -1992,6 +2106,7 @@ const saveSettings = async () => {
       audioFormat: $('setAudioFormat').value.trim(),
       audioQuality: $('setAudioQuality').value.trim(),
       mergeOutputFormat: $('setMergeOutputFormat').value.trim(),
+      ffmpegPath: $('setFfmpegPath')?.value.trim() || '',
       convertSubs: $('setConvertSubs').value.trim(),
       downloadArchive: $('setDownloadArchive').value.trim(),
       maxDownloads: parseInt($('setMaxDownloads').value) || 0,
@@ -2040,6 +2155,43 @@ const saveSettings = async () => {
   }
 };
 window.saveSettings = saveSettings;
+
+// ── FFmpeg 自动检测 (检测后自动保存到 config.ffmpegPath, 转码生效) ──
+const detectFfmpegNow = async () => {
+  const inp = $('setFfmpegPath');
+  const hint = $('ffmpegPathHint');
+  const btn = $('detectFfmpegBtn');
+  if (!inp) return;
+  const origBtn = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ 检测中…'; }
+  if (hint) hint.textContent = '⏳ 正在检测 ffmpeg…';
+  try {
+    const r = await API.post('/api/ffmpeg/detect', {});
+    if (r && r.ok && r.path) {
+      inp.value = r.path;
+      if (hint) hint.textContent = `✅ 已找到并自动保存: ${r.path}`;
+      // 立即保存一次让后端持久化 (后端已 autoSave, 这里只刷新 UI 状态)
+      toast(`已检测并保存 ffmpeg: ${r.path}`, 'success');
+    } else {
+      if (hint) hint.textContent = '❌ 未检测到 ffmpeg' + (r && r.checked && r.checked.length ? ` (已检查: ${r.checked.join(', ')})` : '');
+      toast('未检测到 ffmpeg，请手动填写路径', 'warn');
+    }
+  } catch (e) {
+    if (hint) hint.textContent = '❌ 检测失败: ' + e.message;
+    toast('ffmpeg 检测失败: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = origBtn; }
+  }
+};
+window.detectFfmpegNow = detectFfmpegNow;
+// 定义后立即 DOM 0 绑定 (顶层 bindPresetBtns 调用时此函数尚未定义)
+(function bindFfmpegBtnNow() {
+  const ffBtn = $('detectFfmpegBtn');
+  if (ffBtn && !ffBtn._ffWired) {
+    ffBtn.onclick = () => detectFfmpegNow();
+    ffBtn._ffWired = true;
+  }
+})();
 window.openBrowseModal = openBrowseModal;
 window.browseEnterDir = browseEnterDir;
 window.browseGoUp = browseGoUp;
@@ -2452,7 +2604,7 @@ const saveCookie = async () => {
   const name = $('cookieName').value.trim();
   const domain = $('cookieDomain').value.trim();
   const content = $('cookieContent').value.trim();
-  console.log('[fnytdlp] saveCookie called, name=', name, 'len=', content.length);
+  console.log('[fndown] saveCookie called, name=', name, 'len=', content.length);
   if (!name) { toast('请输入 Cookie 名称', 'warn'); return; }
   if (!content) { toast('Cookie 内容不能为空', 'warn'); return; }
   try {
@@ -2468,7 +2620,7 @@ const saveCookie = async () => {
       toast('保存失败: ' + (r && r.error || '未知错误'), 'error');
     }
   } catch (e) {
-    console.error('[fnytdlp] saveCookie error:', e);
+    console.error('[fndown] saveCookie error:', e);
     toast('保存失败: ' + e.message, 'error');
   }
 };
@@ -2487,6 +2639,255 @@ const deleteCookie = async (name) => {
   }
 };
 window.deleteCookie = deleteCookie;
+
+// ── 追剧（夸克分享, v0.8.0） ──────────────────────────────────────────
+let _quarkStatus = null;
+let _quarkLoginPollTimer = null;
+let _quarkWatchTimer = null;
+
+const openQuarkModal = async () => {
+  showModal('quarkModal');
+  await loadQuarkStatus();
+};
+window.openQuarkModal = openQuarkModal;
+
+const hideQuarkModal = () => {
+  stopQuarkLoginPoll();
+  if (_quarkWatchTimer) { clearInterval(_quarkWatchTimer); _quarkWatchTimer = null; }
+  hideModal('quarkModal');
+};
+window.hideQuarkModal = hideQuarkModal;
+
+const loadQuarkStatus = async (withAccount = true) => {
+  try {
+    const r = await API.get('/api/quark/status');
+    _quarkStatus = r;
+    const stateEl = $('quarkLoginState');
+    if (stateEl) {
+      stateEl.textContent = r.loggedIn ? `已登录: ${r.nickname || '夸克账号'}` : '未登录';
+      stateEl.style.color = r.loggedIn ? '' : 'var(--color-danger)';
+    }
+    const qrBtn = $('quarkQrBtn');
+    if (qrBtn) qrBtn.style.display = r.loggedIn ? 'none' : '';
+    const outBtn = $('quarkLogoutBtn');
+    if (outBtn) outBtn.style.display = r.loggedIn ? '' : 'none';
+    const hint = $('quarkAutoHint');
+    if (hint) {
+      hint.textContent = `自动检查间隔 ${r.checkMinutes || 30} 分钟` + (r.aria2c ? '' : ' · 未检测到 aria2c，单线程下载较慢');
+    }
+    renderQuarkSubs(r.subscriptions || []);
+    const anyRunning = (r.subscriptions || []).some(s => s.running);
+    if (anyRunning) startQuarkWatch();
+    return r;
+  } catch (e) {
+    toast('夸克状态加载失败: ' + e.message, 'error');
+    return _quarkStatus;
+  }
+};
+
+const fmtQuarkTime = (ts) => ts ? new Date(ts).toLocaleString() : '从未';
+
+const renderQuarkSubs = (subs) => {
+  const el = $('quarkSubList');
+  if (!el) return;
+  if (!subs.length) {
+    el.innerHTML = '<div class="form-hint">暂无订阅。在下方粘贴夸克分享链接添加。</div>';
+    return;
+  }
+  el.innerHTML = subs.map(s => {
+    const res = s.lastResult
+      ? `<span class="${s.lastResult.state === 'error' ? 'err' : ''}">${esc(s.lastResult.message || '')}</span>`
+      : '';
+    const badge = s.running ? '<span class="quark-badge running">同步中…</span>' : (s.enabled === false ? '<span class="quark-badge">已停用</span>' : '');
+    return `<div class="quark-sub-item">
+      <div class="quark-sub-head">
+        <span class="quark-sub-name">${esc(s.name)} ${badge}</span>
+        <div class="quark-sub-actions">
+          <button class="btn btn-xs btn-ghost" onclick="quarkToggleCleanup('${esc(s.id)}')">云盘清理: ${s.deleteAfterDownload === false ? '关' : '开'}</button>
+          <button class="btn btn-xs btn-ghost" onclick="quarkCheckSub('${esc(s.id)}', true)">同步</button>
+          <button class="btn btn-xs btn-ghost" onclick="deleteQuarkSub('${esc(s.id)}')">删除</button>
+        </div>
+      </div>
+      <div class="quark-sub-meta">
+        <span>分享: ${esc(s.shareUrl)}</span>
+        <span>云盘暂存: ${esc(s.savePath)}</span>
+        <span>本地: ${esc(s.localDir)}/</span>
+        <span>已跟踪 ${s.trackedFiles || 0} · 已建任务 ${s.downloadedFiles || 0}</span>
+        <span>上次检查: ${esc(fmtQuarkTime(s.lastCheckAt))}</span>
+        ${res}
+      </div>
+    </div>`;
+  }).join('');
+};
+
+const startQuarkWatch = () => {
+  if (_quarkWatchTimer) return;
+  _quarkWatchTimer = setInterval(async () => {
+    const r = await loadQuarkStatus(false);
+    const running = ((r && r.subscriptions) || []).some(s => s.running);
+    if (!running && _quarkWatchTimer) {
+      clearInterval(_quarkWatchTimer);
+      _quarkWatchTimer = null;
+    }
+  }, 3000);
+};
+
+const stopQuarkLoginPoll = () => {
+  if (_quarkLoginPollTimer) { clearTimeout(_quarkLoginPollTimer); _quarkLoginPollTimer = null; }
+};
+
+const startQuarkLogin = async () => {
+  stopQuarkLoginPoll();
+  try {
+    const r = await API.post('/api/quark/login/start', {});
+    const url = r.qrUrl;
+    if (typeof qrcode !== 'function') {
+      toast('二维码组件未加载，请刷新页面', 'error');
+      return;
+    }
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    $('quarkQrImg').src = qr.createDataURL(6, 6);
+    $('quarkQrWrap').style.display = '';
+    $('quarkQrHint').textContent = '打开夸克 App 扫码并确认登录（仅扫码，不处理密码）';
+    toast('请使用夸克 App 扫码', 'info');
+    const token = r.token;
+    const tick = async () => {
+      const modalEl = $('quarkModal');
+      if (!modalEl || !modalEl.classList.contains('active')) { stopQuarkLoginPoll(); return; }
+      try {
+        const s = await API.get('/api/quark/login/poll?token=' + encodeURIComponent(token));
+        if (s.state === 'ok') {
+          stopQuarkLoginPoll();
+          $('quarkQrWrap').style.display = 'none';
+          toast('夸克登录成功: ' + (s.nickname || ''), 'success');
+          await loadQuarkStatus();
+          return;
+        }
+        if (s.state === 'expired') {
+          stopQuarkLoginPoll();
+          $('quarkQrHint').textContent = '二维码已过期，请重新点击扫码登录';
+          return;
+        }
+        if (s.state === 'error') {
+          stopQuarkLoginPoll();
+          $('quarkQrHint').textContent = s.error || '登录失败，请重试';
+          return;
+        }
+      } catch (e) { /* 网络抖动, 继续轮询 */ }
+      _quarkLoginPollTimer = setTimeout(tick, 2000);
+    };
+    _quarkLoginPollTimer = setTimeout(tick, 2000);
+  } catch (e) {
+    toast('发起扫码登录失败: ' + e.message, 'error');
+  }
+};
+window.startQuarkLogin = startQuarkLogin;
+
+const toggleQuarkCookieForm = () => {
+  const el = $('quarkCookieForm');
+  if (el) el.style.display = el.style.display === 'none' || !el.style.display ? '' : 'none';
+};
+window.toggleQuarkCookieForm = toggleQuarkCookieForm;
+
+const saveQuarkCookieManual = async () => {
+  const cookie = ($('quarkCookieInput').value || '').trim();
+  if (!cookie) { toast('请粘贴 Cookie', 'warn'); return; }
+  try {
+    const r = await API.post('/api/quark/login/cookie', { cookie });
+    $('quarkCookieInput').value = '';
+    $('quarkCookieForm').style.display = 'none';
+    toast('登录成功: ' + (r.nickname || ''), 'success');
+    await loadQuarkStatus();
+  } catch (e) {
+    toast('Cookie 无效: ' + e.message, 'error');
+  }
+};
+window.saveQuarkCookieManual = saveQuarkCookieManual;
+
+const quarkLogout = async () => {
+  const ok = await showConfirm('退出夸克登录', '退出后追剧检查会停止, 已下载文件不受影响。');
+  if (!ok) return;
+  try {
+    await API.post('/api/quark/logout', {});
+    toast('已退出夸克登录', 'success');
+    await loadQuarkStatus();
+  } catch (e) { toast(e.message, 'error'); }
+};
+window.quarkLogout = quarkLogout;
+
+const addQuarkSub = async () => {
+  const shareUrl = ($('quarkShareUrl').value || '').trim();
+  if (!shareUrl) { toast('请粘贴夸克分享链接', 'warn'); return; }
+  const btn = $('quarkAddBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '解析中…'; }
+  try {
+    const r = await API.post('/api/quark/subscriptions', {
+      shareUrl,
+      name: ($('quarkSubName').value || '').trim(),
+      savePath: ($('quarkSavePath').value || '').trim(),
+      localDir: ($('quarkLocalDir').value || '').trim(),
+      deleteAfterDownload: $('quarkDeleteAfter') ? $('quarkDeleteAfter').checked : true,
+    }, 60000);
+    $('quarkShareUrl').value = '';
+    $('quarkSubName').value = '';
+    $('quarkSavePath').value = '';
+    $('quarkLocalDir').value = '';
+    toast('订阅已添加，开始首次同步', 'success');
+    await loadQuarkStatus();
+    await quarkCheckSub(r.subscription.id, true);
+  } catch (e) {
+    toast('添加失败: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '添加并同步'; }
+  }
+};
+window.addQuarkSub = addQuarkSub;
+
+const quarkCheckSub = async (id, silent = false) => {
+  try {
+    const r = await API.post(`/api/quark/subscriptions/${encodeURIComponent(id)}/check`, {});
+    if (!silent) toast(r.started ? '已开始同步' : (r.message || '同步中'), 'info');
+    else if (r.started) toast('已开始同步', 'info');
+    await loadQuarkStatus();
+  } catch (e) { toast('同步失败: ' + e.message, 'error'); }
+};
+window.quarkCheckSub = quarkCheckSub;
+
+const quarkCheckAll = async () => {
+  try {
+    const r = await API.post('/api/quark/check-all', {});
+    toast(`已启动 ${r.started || 0} 个订阅同步`, 'info');
+    await loadQuarkStatus();
+  } catch (e) { toast(e.message, 'error'); }
+};
+window.quarkCheckAll = quarkCheckAll;
+
+const deleteQuarkSub = async (id) => {
+  const sub = ((_quarkStatus && _quarkStatus.subscriptions) || []).find(s => s.id === id);
+  const ok = await showConfirm('删除订阅', `删除「${sub ? sub.name : id}」? 不会删除云盘或本地文件。`);
+  if (!ok) return;
+  try {
+    await API.del('/api/quark/subscriptions/' + encodeURIComponent(id));
+    toast('订阅已删除', 'success');
+    await loadQuarkStatus();
+  } catch (e) { toast(e.message, 'error'); }
+};
+window.deleteQuarkSub = deleteQuarkSub;
+
+const quarkToggleCleanup = async (id) => {
+  const sub = ((_quarkStatus && _quarkStatus.subscriptions) || []).find(s => s.id === id);
+  if (!sub) return;
+  const enabled = sub.deleteAfterDownload === false;
+  try {
+    await API.post(`/api/quark/subscriptions/${encodeURIComponent(id)}/cleanup`, { enabled });
+    toast(enabled ? '已开启: 下载完成后删除云盘转存副本' : '已关闭云盘副本自动清理', 'success');
+    await loadQuarkStatus();
+  } catch (e) { toast(e.message, 'error'); }
+};
+window.quarkToggleCleanup = quarkToggleCleanup;
+
 
 // ── 订阅管理 ──────────────────────────────────────────────────
 let _subscriptions = [];
@@ -2656,7 +3057,7 @@ window.checkSubscriptions = checkSubscriptions;
 
 // ── Image Full Zoom ────────────────────────────────────────────────
 function showImgFull(img) {
-  console.log('[fnytdlp] showImgFull called, src=', img && img.getAttribute('src'));
+  console.log('[fndown] showImgFull called, src=', img && img.getAttribute('src'));
   const overlay = document.getElementById('imgFullOverlay');
   const fullImg = document.getElementById('imgFull');
   if (!overlay || !fullImg) return;
@@ -3071,7 +3472,7 @@ const openPlayer = async (id) => {
       + '<div style="flex:1;display:flex;align-items:center;justify-content:center;background:#000;min-height:0">'
       + '<video id="playerDialogVideo" controls autoplay playsinline preload="auto" class="player-dialog-video">您的浏览器不支持视频播放</video>'
       + '</div>'
-      + '<div id="playerDialogInfo" style="padding:6px 16px;background:rgba(20,20,20,0.95);border-top:1px solid rgba(255,255,255,0.1);font-size:11px;color:rgba(255,255,255,0.5);text-align:center">fnytdlp 视频播放器</div>'
+      + '<div id="playerDialogInfo" style="padding:6px 16px;background:rgba(20,20,20,0.95);border-top:1px solid rgba(255,255,255,0.1);font-size:11px;color:rgba(255,255,255,0.5);text-align:center">fnDown 视频播放器</div>'
       + '</div>';
     document.body.appendChild(dlg);
     video = $('playerDialogVideo');
@@ -3261,7 +3662,7 @@ let _sseRetryTimer = null;
 
 // ── init ─────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
-  console.log('[fnytdlp] init started, DOMContentLoaded OK');
+  console.log('[fndown] init started, DOMContentLoaded OK');
   // v0.5.0: 先加载 config 到 window._config (formatDuration / themeFollowSystem / copyYtDlpCmd 都依赖)
   try {
     window._config = await API.get('/api/config');

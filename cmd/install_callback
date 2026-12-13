@@ -12,6 +12,6 @@ _LIB_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)"
 source "${_LIB_DIR}/feishu_push.sh"
 
 # 飞书安装统计推送
-feishu_push_install "fnytdlp" "${TRIM_APPVER}" || true
+feishu_push_install "fndown" "${TRIM_APPVER}" || true
 
 exit 0

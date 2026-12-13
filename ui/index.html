@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>fnytdlp - 视频下载器</title>
-  <base href="/app/fnytdlp/">
+  <title>fnDown - 视频下载器</title>
+  <base href="/app/fndown/">
   <link rel="stylesheet" href="styles/tokens.css">
   <link rel="stylesheet" href="styles/components.css">
   <link rel="stylesheet" href="styles/layout.css">
@@ -19,7 +19,7 @@
       <div class="header-left">
         <div class="yt-logo">▶</div>
         <div class="header-info">
-          <h1 class="header-title">fnytdlp <span class="version-badge" id="ytDlpVersionBadge" title="yt-dlp 版本">--</span></h1>
+          <h1 class="header-title">fnDown <span class="version-badge" id="ytDlpVersionBadge" title="yt-dlp 版本">--</span></h1>
           <div class="header-subtitle" id="headerSubtitle">yt-dlp 视频下载器 · 1000+ 站点</div>
         </div>
       </div>
@@ -94,6 +94,7 @@
         <button class="toolbar-btn ghost" onclick="showHistoryModal()" aria-label="下载历史">📜<span class="btn-text">历史</span></button>
         <button class="toolbar-btn ghost" onclick="showFilesModal()" aria-label="已下载文件">🗂<span class="btn-text">文件</span></button>
         <button class="toolbar-btn ghost" onclick="showCookieModal()" aria-label="管理 Cookie">🍪<span class="btn-text">Cookie</span></button>
+        <button class="toolbar-btn ghost" onclick="openQuarkModal()" aria-label="追剧（夸克分享）">☁️<span class="btn-text">追剧</span></button>
         <button class="toolbar-btn ghost" onclick="showSubscriptionModal()" aria-label="管理订阅">🔔<span class="btn-text">订阅</span></button>
       </div>
     </div>
@@ -104,8 +105,6 @@
       <button class="tab" data-filter="downloading" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="下载中任务">下载中 <span class="count" id="countActive">0</span></button>
       <button class="tab" data-filter="completed" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="已完成任务">已完成 <span class="count" id="countDone">0</span></button>
       <button class="tab" data-filter="error" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="出错任务">出错 <span class="count" id="countError">0</span></button>
-      <button class="tab" data-filter="video" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="视频任务">🎬 视频 <span class="count" id="countVideo">0</span></button>
-      <button class="tab" data-filter="audio" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="音频任务">🎵 音频 <span class="count" id="countAudio">0</span></button>
       <button class="tab" data-filter="paused" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="暂停任务">⏸ 暂停 <span class="count" id="countPaused">0</span></button>
       <button class="tab" data-filter="cancelled" role="tab" aria-selected="false" aria-controls="taskList" tabindex="-1" aria-label="取消任务">⏹ 取消 <span class="count" id="countCancelled">0</span></button>
       <div class="tab-spacer"></div>
@@ -159,7 +158,7 @@
   <!-- 页脚 -->
   <div class="footer">
     <p class="mb-0">
-      <span class="footer-icon">💻</span> fnytdlp <span id="headerVersion">v0.6.3</span> ·
+      <span class="footer-icon">💻</span> fnDown <span id="headerVersion">v0.6.3</span> ·
       <span class="footer-icon">❤️</span> <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener" class="footer-link">yt-dlp</a> ·
       © <span id="copyright-year"></span> <a href="https://gitee.com/wyf1015/FnDepot" target="_blank" rel="noopener" class="footer-link">一零一二</a>
       <span class="kbd-hint" title="快捷键: N 新建 · S 搜索 · R 刷新 · 1-4 筛选 · ? 帮助" onclick="showShortcutsHelp()">⌨ 快捷键</span>
@@ -200,6 +199,14 @@
           </div>
         </div>
         <div id="addPreview" class="info-preview">粘贴 URL 后点「解析」查看元数据</div>
+        <!-- 单链接解析后生成的质量下拉框 -->
+        <div id="qualitySelectWrap" style="display:none" class="form-group">
+          <label class="form-label">⬇️ 选择下载质量</label>
+          <select id="qualitySelect" class="select" onchange="onQualitySelectChange()">
+            <option value="">🎬 自动（按质量预设）</option>
+          </select>
+          <div class="form-hint" id="qualitySelectHint">根据解析到的可用格式生成；选择后优先于下方质量预设</div>
+        </div>
         <div id="ambiguousBar" style="display:none" class="form-group">
           <label class="form-label">⚠️ 此 URL 同时包含视频和播放列表 — 请选择获取方式</label>
           <div class="form-row" style="gap:8px;margin-top:6px">
@@ -357,7 +364,7 @@
           <input class="input" id="searchQuery" placeholder="输入关键词搜索 YouTube / B站 等..." onkeydown="if(event.key==='Enter')doSearch()">
           <button class="btn btn-primary" onclick="doSearch()">🔍 搜索</button>
         </div>
-        <div class="form-hint">支持 YouTube、B站、抖音等 yt-dlp 支持的站点。键入关键词搜索。</div>
+        <div class="form-hint">搜索 B 站视频与番剧；YouTube 需代理。也可直接粘贴视频/季链接。</div>
       </div>
       <div id="searchResults" class="search-results" style="max-height:55vh;overflow-y:auto">
         <div class="info-preview" style="padding:24px;text-align:center;color:var(--text-dim)">输入关键词后点击搜索</div>
@@ -439,10 +446,10 @@
             <div class="form-group">
               <label class="form-label">下载路径</label>
               <div class="input-group">
-                <input class="input" id="setDownloadPath" placeholder="/vol2/1000/fnytdlp/">
+                <input class="input" id="setDownloadPath" placeholder="/vol2/1000/fndown/">
                 <button type="button" class="btn btn-ghost browse-btn" onclick="openBrowseModal()">📂 浏览</button>
               </div>
-              <div class="form-hint">所有视频文件保存到这里。建议放在 /vol&lt;N&gt;/1000/fnytdlp/ 这种大容量目录</div>
+              <div class="form-hint">所有视频文件保存到这里。建议放在 /vol&lt;N&gt;/1000/fndown/ 这种大容量目录</div>
             </div>
             <div class="form-row">
               <div class="form-group form-group-half">
@@ -559,6 +566,21 @@
                 <label class="form-label">aria2c 连接数</label>
                 <input class="input" type="number" id="setAria2cConnections" min="1" max="64" placeholder="16">
                 <div class="form-hint">单文件并发连接, 16 为推荐</div>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group form-group-half">
+                <label class="form-label">FFmpeg 路径</label>
+                <div class="input-group">
+                  <input class="input" id="setFfmpegPath" placeholder="例: /usr/bin/ffmpeg (空=系统默认)" style="flex:1">
+                  <button class="btn btn-ghost" type="button" onclick="detectFfmpegNow()" id="detectFfmpegBtn">🔍 自动检测</button>
+                </div>
+                <div class="form-hint" id="ffmpegPathHint">用于转码/合并; 检测到会自动保存在此处</div>
+              </div>
+              <div class="form-group form-group-half">
+                <label class="form-label">FFprobe 路径</label>
+                <label class="form-label form-label-inline" id="ffprobePathHint">自动跟随 ffmpeg 同目录 (无需手动填)</label>
+                <div class="form-hint">转码时 yt-dlp 需要 ffprobe</div>
               </div>
             </div>
             <div class="form-row">
@@ -1063,7 +1085,7 @@
     <div class="player-dialog-video-wrapper">
       <video id="playerDialogVideo" class="player-dialog-video" controls autoplay playsinline preload="auto">您的浏览器不支持视频播放</video>
     </div>
-    <div id="playerDialogInfo" class="player-dialog-info">fnytdlp 视频播放器</div>
+    <div id="playerDialogInfo" class="player-dialog-info">fnDown 视频播放器</div>
   </div>
 </dialog>
 
@@ -1080,6 +1102,75 @@
   </div>
   <div class="status-bar-right">
     <span id="statusStats">总计 0 / 下载 0 / 完成 0</span>
+  </div>
+</div>
+
+<!-- 追剧弹窗（夸克分享） -->
+<div class="modal-overlay" id="quarkModal" onclick="if(event.target===this)hideQuarkModal()">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h2 class="modal-title">☁️ 追剧</h2>
+      <button class="btn-icon" onclick="hideQuarkModal()" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="quark-login-card">
+        <div class="quark-account-row">
+          <span class="quark-account-state" id="quarkLoginState">检测中…</span>
+          <button class="btn btn-sm btn-primary" id="quarkQrBtn" onclick="startQuarkLogin()">扫码登录</button>
+          <button class="btn btn-sm btn-ghost" onclick="toggleQuarkCookieForm()">粘贴 Cookie</button>
+          <button class="btn btn-sm btn-ghost" id="quarkLogoutBtn" onclick="quarkLogout()" style="display:none">退出登录</button>
+        </div>
+        <div id="quarkQrWrap" class="quark-qr-wrap" style="display:none">
+          <img id="quarkQrImg" alt="夸克登录二维码" width="220" height="220">
+          <div class="form-hint" id="quarkQrHint">打开夸克 App 扫码并确认登录（仅扫码，不处理密码）</div>
+        </div>
+        <div id="quarkCookieForm" class="quark-cookie-form" style="display:none">
+          <textarea class="input" id="quarkCookieInput" rows="3" placeholder="粘贴完整 Cookie 字符串（必须包含 HttpOnly 的 __pus / __puus）"></textarea>
+          <button class="btn btn-sm btn-primary" onclick="saveQuarkCookieManual()">保存</button>
+        </div>
+      </div>
+
+      <div class="quark-section-title">
+        <span>追剧订阅</span>
+        <span class="form-hint" id="quarkAutoHint">自动检查间隔 30 分钟</span>
+        <button class="btn btn-xs btn-ghost" onclick="quarkCheckAll()">立即检查全部</button>
+      </div>
+      <div id="quarkSubList" class="quark-sub-list">
+        <div class="form-hint">暂无订阅。在下方粘贴夸克分享链接添加。</div>
+      </div>
+
+      <div class="quark-add-card">
+        <div class="form-group">
+          <label class="form-label" for="quarkShareUrl">夸克分享链接</label>
+          <input class="input" id="quarkShareUrl" placeholder="https://pan.quark.cn/s/xxxxxxxx（可带 ?pwd=xxxx）">
+          <div class="form-hint">新增文件会自动转存到云盘暂存目录并创建下载任务；已下载文件自动跳过。</div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="quarkSubName">订阅名称（可选）</label>
+            <input class="input" id="quarkSubName" placeholder="默认取分享标题">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="quarkSavePath">云盘暂存目录</label>
+            <input class="input" id="quarkSavePath" placeholder="/追剧/剧名">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="quarkLocalDir">本地子目录</label>
+            <input class="input" id="quarkLocalDir" placeholder="默认=订阅名（位于下载目录下）">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label form-label-inline"><input type="checkbox" id="quarkDeleteAfter" checked> 下载完成后删除云盘转存副本</label>
+          <div class="form-hint">仅删除本应用转存到云盘暂存目录的副本（进入回收站，可恢复），不影响原始分享。</div>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" id="quarkAddBtn" onclick="addQuarkSub()">添加并同步</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="hideQuarkModal()">关闭</button>
+    </div>
   </div>
 </div>
 
@@ -1101,6 +1192,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/animejs@4.5.0/dist/bundles/anime.umd.min.js" defer></script>
+<script src="vendor/qrcode-generator.js" defer></script>
 <script src="util/sparkline.js" defer></script>
 <script src="util/anim.js" defer></script>
 <script src="main.js" defer></script>

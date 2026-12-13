@@ -1,0 +1,208 @@
+/**
+ * 夸克直链下载: 优先 aria2c 多线程（绕过单连接限速）, 否则 Node 单流兜底。
+ * 夸克直链必须同时携带账号 Cookie 和 /file/download 返回的临时 __puus cookie。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { QUARK_UA } from './quark-api.js';
+
+const UNITS = { B: 1, KB: 1000, MB: 1000 ** 2, GB: 1000 ** 3, TB: 1000 ** 4, KIB: 1024, MIB: 1024 ** 2, GIB: 1024 ** 3, TIB: 1024 ** 4 };
+const parseUnit = (v, u) => Math.round(parseFloat(v) * (UNITS[String(u || 'B').toUpperCase()] || 1));
+
+const parseEta = (s) => {
+  if (!s || s === '--' || s === 'Unknown') return 0;
+  let t = 0;
+  const h = s.match(/(\d+)h/), m = s.match(/(\d+)m/), sec = s.match(/(\d+)s/);
+  if (h) t += +h[1] * 3600;
+  if (m) t += +m[1] * 60;
+  if (sec) t += +sec[1];
+  return t;
+};
+
+// aria2 汇总行: [#gid 1.2GiB/2.3GiB(52%) CN:16 DL:45MiB ETA:24s]
+export const parseAriaSummary = (line) => {
+  const m = String(line).match(
+    /\[#\w+\s+([\d.]+)\s*([KMGTP]?i?B)\/([\d.]+)\s*([KMGTP]?i?B)\((\d+)%\)(?:\s+CN:(\d+))?\s+DL:([\d.]+)\s*([KMGTP]?i?B)(?:\s+ETA:([^\]]+))?\]/
+  );
+  if (!m) return null;
+  return {
+    downloadedBytes: parseUnit(m[1], m[2]),
+    totalBytes: parseUnit(m[3], m[4]),
+    progress: Math.max(0, Math.min(100, parseInt(m[5], 10) || 0)),
+    speed: parseUnit(m[7], m[8]),
+    eta: parseEta(m[9]),
+  };
+};
+
+const moveIntoPlace = (partPath, dest) => {
+  try { fs.renameSync(partPath, dest); } catch (e) {
+    try { fs.copyFileSync(partPath, dest); fs.unlinkSync(partPath); } catch (e2) { throw e2; }
+  }
+  try { fs.unlinkSync(partPath + '.aria2'); } catch (e) { /* 无控制文件 */ }
+};
+
+const abortError = () => Object.assign(new Error('已停止'), { name: 'AbortError' });
+
+const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress }) =>
+  new Promise((resolve, reject) => {
+    const hdrs = [
+      '--header=Cookie: ' + cookie + (dlCookie ? '; ' + dlCookie : ''),
+      '--header=User-Agent: ' + QUARK_UA,
+      '--referer=https://pan.quark.cn/',
+    ];
+    const base = [
+      '-' + 'x' + connections, '-' + 's' + connections, '-k1M',
+      '--file-allocation=none', '--max-tries=5', '--retry-wait=3', '-c',
+      '--console-log-level=warn', '--summary-interval=1', '--allow-overwrite=true',
+      '-d', dir, '-o', partName, ...hdrs, url,
+    ];
+    const spawnOne = (args) => {
+      const proc = spawn(aria2cPath, args, { windowsHide: true });
+      let buf = '';
+      const feed = (chunk) => {
+        buf += chunk.toString('utf8');
+        const parts = buf.split(/[\r\n]+/);
+        buf = parts.pop() || '';
+        for (const line of parts) {
+          const p = parseAriaSummary(line);
+          if (p) onProgress(p);
+        }
+      };
+      proc.stdout.on('data', feed);
+      proc.stderr.on('data', feed);
+      return proc;
+    };
+    // 汇总行在非 TTY 下可能不输出: 另按 .part 文件大小每秒采样一次
+    const partFull = path.join(dir, partName);
+    let lastSize = 0;
+    let lastT = Date.now();
+    const sampler = setInterval(() => {
+      try {
+        const st = fs.statSync(partFull);
+        const now = Date.now();
+        const dt = Math.max(0.2, (now - lastT) / 1000);
+        const delta = Math.max(0, st.size - lastSize);
+        const speed = Math.round(delta / dt);
+        lastSize = st.size;
+        lastT = now;
+        onProgress({
+          downloadedBytes: st.size,
+          totalBytes: expectedSize || 0,
+          progress: expectedSize ? Math.max(0, Math.min(99, Math.floor(st.size * 100 / expectedSize))) : 0,
+          speed,
+          eta: (expectedSize && speed) ? Math.max(0, Math.round((expectedSize - st.size) / speed)) : 0,
+        });
+      } catch (e) { /* 文件尚未创建 */ }
+    }, 1000);
+    let proc = spawnOne(base);
+    const onAbort = () => { try { proc.kill('SIGTERM'); } catch (e) {} };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    const finish = (err, procRef) => {
+      clearInterval(sampler);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      if (err) return reject(err);
+      const partPath = path.join(dir, partName);
+      try {
+        const st = fs.statSync(partPath);
+        if (expectedSize && st.size < expectedSize * 0.99) {
+          return reject(new Error(`下载文件不完整 (${st.size}/${expectedSize})`));
+        }
+      } catch (e) { return reject(new Error('下载完成但未找到文件')); }
+      resolve(partPath);
+    };
+    let retried = false;
+    const attach = (p) => {
+      p.on('error', (e) => finish(e));
+      p.on('close', (code) => {
+        if (signal && signal.aborted) return finish(abortError());
+        if (code === 0) return finish(null);
+        if (!retried) {
+          retried = true;
+          // 部分直链拒绝多线程 Range: 清掉控制文件后单线程重试
+          try { fs.unlinkSync(path.join(dir, partName)); } catch (e) {}
+          try { fs.unlinkSync(path.join(dir, partName) + '.aria2'); } catch (e) {}
+          proc = spawnOne(['-x1', '-s1', '-k1M', '--file-allocation=none', '--max-tries=5', '--retry-wait=3', '--console-log-level=warn', '--summary-interval=1', '--allow-overwrite=true', '-d', dir, '-o', partName, ...hdrs, url]);
+          return attach(proc);
+        }
+        finish(new Error('aria2c 下载失败, exit ' + code));
+      });
+    };
+    attach(proc);
+  });
+
+const runNodeStream = async ({ url, cookie, dlCookie, dir, partName, expectedSize, signal, onProgress }) => {
+  const partPath = path.join(dir, partName);
+  let startSize = 0;
+  try { startSize = fs.statSync(partPath).size; } catch (e) {}
+  const headers = {
+    Cookie: cookie + (dlCookie ? '; ' + dlCookie : ''),
+    'User-Agent': QUARK_UA,
+    Referer: 'https://pan.quark.cn/',
+  };
+  if (startSize > 0) headers.Range = 'bytes=' + startSize + '-';
+  const res = await fetch(url, { headers, signal });
+  if (!res.ok && res.status !== 206) throw new Error('下载请求失败 HTTP ' + res.status);
+  let append = startSize > 0 && res.status === 206;
+  if (startSize > 0 && res.status === 200) startSize = 0;
+  const total = (Number(res.headers.get('content-length')) || 0) + (append ? startSize : 0) || expectedSize || 0;
+  const out = fs.createWriteStream(partPath, { flags: append ? 'a' : 'w' });
+  let downloaded = startSize;
+  const startedAt = Date.now();
+  let lastEmit = 0;
+  const reader = res.body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      downloaded += value.length;
+      if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
+      const now = Date.now();
+      if (now - lastEmit > 300) {
+        lastEmit = now;
+        const elapsed = Math.max(1, (now - startedAt) / 1000);
+        const speed = Math.round((downloaded - startSize) / elapsed);
+        onProgress({
+          downloadedBytes: downloaded,
+          totalBytes: total,
+          progress: total ? Math.min(99, Math.floor(downloaded * 100 / total)) : 0,
+          speed,
+          eta: speed ? Math.max(0, Math.round((total - downloaded) / speed)) : 0,
+        });
+      }
+    }
+    await new Promise((resolve, reject) => out.end(err => err ? reject(err) : resolve()));
+  } catch (e) {
+    try { out.destroy(); } catch (e2) {}
+    throw e;
+  }
+  const st = fs.statSync(partPath);
+  if (expectedSize && st.size < expectedSize * 0.99) throw new Error(`下载文件不完整 (${st.size}/${expectedSize})`);
+  return partPath;
+};
+
+/**
+ * @param {object} o
+ * @param {QuarkClient} o.client
+ * @param {string} o.fid
+ * @param {string} o.dest 目标完整路径
+ * @param {string} o.aria2cPath aria2c 可执行路径, 空则用 Node 兜底
+ * @param {number} [o.connections]
+ * @param {number} [o.expectedSize]
+ * @param {AbortSignal} [o.signal]
+ * @param {(p:object)=>void} o.onProgress
+ */
+export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connections = 16, expectedSize = 0, signal, onProgress }) => {
+  const dir = path.dirname(dest);
+  fs.mkdirSync(dir, { recursive: true });
+  const partName = path.basename(dest) + '.part';
+  const { url, dlCookie } = await client.downloadUrl(fid);
+  let partPath;
+  if (aria2cPath && fs.existsSync(aria2cPath)) {
+    partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress });
+  } else {
+    partPath = await runNodeStream({ url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
+  }
+  moveIntoPlace(partPath, dest);
+  return dest;
+};

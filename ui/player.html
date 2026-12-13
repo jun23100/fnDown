@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>视频播放 - fnytdlp</title>
+  <title>视频播放 - fnDown</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
@@ -86,13 +86,13 @@
       您的浏览器不支持视频播放
     </video>
   </div>
-  <div class="info" id="info">fnytdlp 视频播放器</div>
+  <div class="info" id="info">fnDown 视频播放器</div>
   <script>
     // 从 URL 拿 id
     const params = new URLSearchParams(location.search);
     const id = params.get('id');
     const title = params.get('title') || decodeURIComponent(params.get('t') || 'video');
-    const gatewayBase = (location.pathname.split('/').slice(0, 3).join('/')) || '/app/fnytdlp';
+    const gatewayBase = (location.pathname.split('/').slice(0, 3).join('/')) || '/app/fndown';
     const titleEl = document.getElementById('title');
     const infoEl = document.getElementById('info');
     const video = document.getElementById('video');

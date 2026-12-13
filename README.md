@@ -1,8 +1,8 @@
-# fnytdlp - 飞牛 NAS 视频下载器
+# fnDown - 飞牛 NAS 视频下载器
 
 > 集成 [yt-dlp](https://github.com/yt-dlp/yt-dlp) (1872+ 站点) 的 fnOS 视频下载工具，零依赖、纯 Node.js。
 
-![fnytdlp 视频下载器](ICON_256.PNG)
+![fnDown 视频下载器](ICON_256.PNG)
 
 ## 功能特性
 
@@ -27,20 +27,21 @@
 - **文件名模板预览** (v0.4.0)：输入 `%(title)s` 实时显示展开效果
 - **yt-dlp 高级参数** (v0.5.0)：视频裁剪 / aria2c / 转码 / 限速模板 / 主题跟随系统 / 导入配置 / 任务标签 / 重复检测 / 文件名预设
 - **AI 视频总结** (v0.6.0)：4 提供商 / 4-Tab 展示 / 思维导图 / 缩略图代理 / 字幕提取 / 速度曲线
+- **追剧（夸克分享）** (v0.8.0)：夸克扫码登录 / 分享链接自动转存 / 仅下载新增集 / 复用任务体系（进度/暂停/重试）/ aria2c 多线程加速
 
 ## 安装
 
 ### 在 FnOS 应用中心安装
 
-1. 下载 `fnytdlp.fpk`（约 76.6 MB，v0.7.1）
+1. 下载 `fndown.fpk`（约 76.6 MB，v0.7.1）
 2. 在飞牛NAS应用中心 → 手动安装
-3. 首次进入"设置"，配置下载路径（建议 `/vol2/1000/fnytdlp/`）
+3. 首次进入"设置"，配置下载路径（建议 `/vol2/1000/fndown/`）
 4. 点"+"粘贴视频链接开始下载
 
 ### 直接运行
 
 ```bash
-cd /path/to/fnytdlp
+cd /path/to/fndown
 PORT=19634 node ui/server.js
 ```
 
@@ -135,10 +136,26 @@ YouTube 会员 / B 站大会员等需要登录才能看的视频：
 - **视频被上传者删除**：lastId 失效自动切时间窗口，不会卡死
 - **重复添加同名订阅**：后端去重（同名/同 URL 覆盖），保留运行时字段（enabled/lastId/addedAt）
 
+## 追剧（夸克分享追更）(v0.8.0)
+
+把夸克网盘分享里的新剧集自动下载到本地，不依赖 Docker / quark-auto-save：
+
+1. 工具栏点 **☁️ 追剧** → **扫码登录**（仅扫码，不处理账号密码；也可粘贴含 `__puus` 的完整 Cookie）
+2. 粘贴分享链接 `https://pan.quark.cn/s/xxx`（可带 `?pwd=`），可指定云盘暂存目录（默认 `/追剧/<订阅名>`）和本地子目录（默认订阅名，位于下载目录下）
+3. 添加后自动执行首次同步：分享内视频转存到云盘暂存目录 → 扫描暂存目录 → 为每个视频创建普通下载任务
+4. 之后按设置间隔（默认 30 分钟）自动检查，只有新文件才会转存和下载；已下载文件、进行中任务、本地已有同名同大小文件都会跳过
+
+说明：
+
+- 下载优先使用 aria2c（16 连接绕过夸克单连接限速）；未安装时回退 Node 单线程
+- **下载完成后默认删除云盘转存副本**（移入夸克回收站，可恢复），订阅卡片上的「云盘清理: 开/关」可随时切换；只清理本应用转存且与分享文件匹配的副本，不影响原始分享和无关文件
+- 分享内子目录（如 Season 02）会保留为本地子目录，避免同名集互相覆盖
+- Cookie 保存于应用 Cookie 目录的 `quark.txt`，不会出现在日志或接口返回中；不会删除云盘或本地任何文件
+
 ## 项目结构
 
 ```
-fnytdlp/
+fndown/
 ├── ui/                          # 前端 + Node.js server
 │   ├── server.js                # 后端 HTTP+UNIX socket (API 路由 + 任务管理)
 │   ├── main.js                  # 前端逻辑 (任务管理 / 主题 / 设置 / 搜索 / 赞助 / 详情)
@@ -167,7 +184,7 @@ fnytdlp/
 │   └── resource                 # 资源配额
 ├── wizard/uninstall             # 卸载向导
 ├── manifest                     # fnpack 配置
-└── fnytdlp.fpk                  # 打包产物 (6.3 MB)
+└── fndown.fpk                  # 打包产物 (6.3 MB)
 ```
 
 ## API 端点
@@ -187,6 +204,14 @@ fnytdlp/
 | `/api/subscriptions` | GET/POST | 订阅列表/保存（POST 含 toggle enabled） |
 | `/api/subscriptions/:name` | DELETE | 删除订阅 |
 | `/api/subscriptions/check` | POST | 手动触发订阅检查（body 可选 `{name}` 单订阅） |
+| `/api/quark/status` | GET | 夸克登录状态、同步间隔与订阅列表 |
+| `/api/quark/login/start` | POST | 发起扫码登录（返回二维码内容 URL） |
+| `/api/quark/login/poll` | GET | 轮询扫码状态（`?token=`） |
+| `/api/quark/login/cookie` | POST | 粘贴 Cookie 登录 |
+| `/api/quark/subscriptions` | GET/POST | 夸克订阅列表 / 添加分享订阅 |
+| `/api/quark/subscriptions/:id` | DELETE | 删除夸克订阅（不删云盘/本地文件） |
+| `/api/quark/subscriptions/:id/check` | POST | 立即同步单个订阅 |
+| `/api/quark/check-all` | POST | 立即同步全部启用订阅 |
 | `/api/events` | GET | SSE 实时进度推送 |
 | `/api/progress` | GET | 任务进度（保留兼容） |
 
@@ -211,7 +236,7 @@ fnytdlp/
 
 ```bash
 # 启动测试服务器
-TRM_PKGVAR=/tmp/fnytdlp-test PORT=19634 node ui/server.js
+TRM_PKGVAR=/tmp/fndown-test PORT=19634 node ui/server.js
 
 # 跑全部测试
 node --test tests/*.js
@@ -259,7 +284,7 @@ PHP 动态直播源（如 `http://example.com/live.php?id=xxx`）自动检测 + 
   - **XSS ×3 修复** — 搜索缩略图 src / format 列表全字段 / 浏览路径单引号，全改转义 + 事件委托
   - **CORS 加固** — 移除 `Access-Control-Allow-Origin: *`，HTTP 监听改 127.0.0.1
   - **fetch 超时** — AI 总结请求 60s 超时
-- **✨ yt-dlp 版本显示** — 顶部标题栏 fnytdlp 后新增版本徽章（页面加载从 `/api/health` 读取真实 current 版本）
+- **✨ yt-dlp 版本显示** — 顶部标题栏 fnDown 后新增版本徽章（页面加载从 `/api/health` 读取真实 current 版本）
 - **✨ yt-dlp 热更新** — 赞助按钮后新增 🔄 检测按钮：检测到新版本 → 弹确认 → 下载对应架构 binary → atomically 替换 → 徽章即时更新
 - **🐛 修复** — 字幕复制按钮 `arguments[0]`→`this`（原必崩溃）、动态注入按钮 MutationObserver 自动 rewire、热更 current 缺失不误报、死代码清理
 - **✓ 验证** — 279 个测试全过，`node --check` 通过

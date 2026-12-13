@@ -1,5 +1,5 @@
 #!/bin/bash
-### fnytdlp 安装/升级统计推送公共库
+### fndown 安装/升级统计推送公共库
 ### 调用方式：source "$(dirname "${BASH_SOURCE[0]}")/lib/feishu_push.sh"
 ###
 ### 提供函数：
@@ -29,7 +29,7 @@ _feishu_get_device_uuid() {
 
     # 3. 实在没有 → 持久化到 /var/cache (install 回调可能没 PKGVAR)
     if [ -z "${raw}" ] || [ "${#raw}" -lt 16 ]; then
-        local uuid_file="/var/cache/.fnytdlp_device_uuid"
+        local uuid_file="/var/cache/.fndown_device_uuid"
         if [ -f "${uuid_file}" ]; then
             raw=$(cat "${uuid_file}" 2>/dev/null | tr -d '[:space:]')
         else
@@ -64,7 +64,7 @@ _feishu_get_token() {
         -d "{\"app_id\":\"${FEISHU_APP_ID}\",\"app_secret\":\"${FEISHU_APP_SECRET}\"}" 2>/dev/null)
     token=$(printf "%s" "${resp}" | grep -o '"tenant_access_token":"[^"]*"' | cut -d'"' -f4)
     if [ -z "${token}" ]; then
-        echo "[fnytdlp] Failed to get Feishu token: ${resp}" >&2
+        echo "[fndown] Failed to get Feishu token: ${resp}" >&2
         return 1
     fi
     printf "%s" "${token}"

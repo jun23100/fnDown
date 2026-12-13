@@ -1,5 +1,5 @@
 /**
- * fnytdlp 综合测试 - 覆盖 P0+P1 新功能
+ * fndown 综合测试 - 覆盖 P0+P1 新功能
  * 测试: 格式解析 / 播放列表 / 批量创建 / 限速设置 / 播放端点
  * 不依赖 yt-dlp binary (mock spawn)
  */

@@ -1,5 +1,5 @@
 /**
- * fnytdlp - fnOS 视频下载器
+ * fndown - fnOS 视频下载器
  * 集成 yt-dlp binary, Node.js 进程管理 + 任务调度 + 进度推送
  *
  * 架构:
@@ -32,12 +32,16 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import net from 'node:net';
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { applyLine as _applyProgressLine, newTask as _newProgressTask } from './util/progress-aggregator.js';
+import { QuarkClient } from './quark/quark-api.js';
+import { QrLoginManager } from './quark/qr-login.js';
+import { createQuarkSync } from './quark/quark-sync.js';
+import { downloadQuarkFile } from './quark/quark-download.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.7.1';
+const VERSION = '0.8.0';
 // ── paths ──────────────────────────────────────────────────────────────
 const PKGVAR    = process.env.TRM_PKGVAR || process.env.TRIM_PKGVAR || null;
 const APPDEST   = process.env.TRIM_APPDEST || null;
@@ -52,10 +56,10 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const TASKS_FILE  = path.join(DATA_DIR, 'tasks.json');
 const COOKIES_DIR = PKGVAR ? path.join(PKGVAR, 'cookies') : path.join(DATA_DIR, 'cookies');
 
-const SOCK_NAME = 'fnytdlp.sock';
+const SOCK_NAME = 'fndown.sock';
 const SOCK_PATH = path.join(TARGET_DIR, SOCK_NAME);
 const PORT      = parseInt(process.env.PORT || '0') || 9634;
-const BASE_PATH = '/app/fnytdlp';
+const BASE_PATH = '/app/fndown';
 
 // ── yt-dlp binary 路径 (自适应 x86_64 / aarch64) ─────────────────
 // 启动时根据 process.arch 选对应 binary:
@@ -82,6 +86,28 @@ const pickYtDlpBin = () => {
 const YT_DLP_BIN = pickYtDlpBin();
 // ffmpeg 路径 (fnOS 系统自带 /usr/bin/ffmpeg, 也允许环境变量覆盖)
 const FFMPEG_BIN = process.env.FFMPEG_BIN || '/usr/bin/ffmpeg';
+// ── FFmpeg 自动检测: 返回找到的可执行路径, 未找到返回 '' ──
+const FFMPEG_CANDIDATES = [
+  FFMPEG_BIN,
+  '/usr/bin/ffmpeg',
+  '/usr/local/bin/ffmpeg',
+  '/bin/ffmpeg',
+  '/opt/bin/ffmpeg',
+];
+const detectFFmpeg = () => {
+  for (const p of FFMPEG_CANDIDATES) {
+    if (!p) continue;
+    try { if (fs.existsSync(p) && fs.statSync(p).isFile()) return p; } catch (e) { /* 不存在 */ }
+  }
+  // PATH 兜底: which ffmpeg (fnOS 是 Linux)
+  try {
+    const which = execFileSync('which', ['ffmpeg'], { encoding: 'utf8', timeout: 5000 }).trim();
+    if (which && fs.existsSync(which)) return which;
+  } catch (e) { /* which 未找到 */ }
+  return '';
+};
+// 仅报告已检查的候选 (供前端显示"都找不到")
+const detectFFmpegChecked = () => FFMPEG_CANDIDATES.concat(['PATH->which ffmpeg']);
 // aria2c 外部下载器 (可选, 不存在时降级 yt-dlp 内置)
 const ARIA2C_BIN = process.env.ARIA2C_BIN || '/usr/bin/aria2c';
 // P1-7 性能修复: 启动时一次性算 3 个 binExists, 后续 /api/health 返缓存
@@ -131,7 +157,7 @@ const sanitizeFilename = (s) => {
 const LOG = (...args) => {
   const line = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
   fs.appendFileSync(LOG_FILE, ts() + ' ' + line + '\n');
-  console.log('[fnytdlp]', line);
+  console.log('[fndown]', line);
 };
 
 LOG('=== server starting ===');
@@ -147,7 +173,7 @@ let _ytDlpCurrentVersion = '';
 if (fs.existsSync(YT_DLP_BIN)) {
   try {
     const { spawnSync } = await import('node:child_process');
-    const result = spawnSync(YT_DLP_BIN, ['--version'], { timeout: 5000, encoding: 'utf8' });
+    const result = spawnSync(YT_DLP_BIN, ['--version'], { timeout: 15000, encoding: 'utf8' });
     if (result.status === 0) {
       _ytDlpCurrentVersion = String(result.stdout).trim();
       LOG('yt-dlp version (current): ' + _ytDlpCurrentVersion);
@@ -552,6 +578,7 @@ const DEFAULT_CONFIG = {
   embedSubs: false,                // --embed-subs 把字幕嵌入视频文件
   embedThumbnail: false,           // --embed-thumbnail 把缩略图嵌入视频
   mergeOutputFormat: '',           // --merge-output-format 例 'mp4' 'mkv' 'mp4/mkv'
+  ffmpegPath: '',                   // --ffmpeg-location, 空=用系统默认 (env FFMPEG_BIN 或 PATH)
   downloadArchive: '',             // --download-archive 文件路径, 空=不启用
   mtime: true,                     // --no-mtime 反向: true=用 Last-Modified, false=用下载时间
   matchFilters: '',                // --match-filters 例 '!is_live & like_count>?100'
@@ -595,6 +622,9 @@ const DEFAULT_CONFIG = {
   speedSchedule: [],
   // 频道订阅
   subscriptions: [],               // [{url, name, lastId, interval, cookieName, format, enabled}]
+  // 夸克追更 (v0.8.0): 扫码登录 + 分享转存 + 增量下载
+  quark: { nickname: '', checkMinutes: 30, deleteAfterDownload: true },   // Cookie 存放于 cookies/quark.txt
+  quarkSubscriptions: [],          // [{id,name,shareUrl,pwdId,passcode,rootFid,savePath,localDir,enabled,seenShare,ledger,...}]
 };
 
 let config = { ...DEFAULT_CONFIG };
@@ -772,6 +802,36 @@ const deleteCookie = (name) => {
   saveConfig();
 };
 
+// ── 夸克 Cookie (扫码登录专用, 保存 Cookie header 原文, 不打印/不外传) ──
+const QUARK_COOKIE_NAME = 'quark';
+const readQuarkCookie = () => {
+  try {
+    const fp = getCookieFile(QUARK_COOKIE_NAME);
+    if (fs.existsSync(fp)) return fs.readFileSync(fp, 'utf8').trim();
+  } catch (e) { LOG('[quark] read cookie failed:', e.message); }
+  return '';
+};
+const saveQuarkCookie = (cookie, nickname = '') => {
+  const content = String(cookie || '').trim();
+  if (!content || content.length > 102400) throw new Error('Cookie 无效');
+  ensureCookiesDir();
+  fs.writeFileSync(getCookieFile(QUARK_COOKIE_NAME), content, { mode: 0o600 });
+  const list = config.cookies || [];
+  if (!list.some(c => c.name === QUARK_COOKIE_NAME)) {
+    list.push({ name: QUARK_COOKIE_NAME, domain: 'pan.quark.cn' });
+    config.cookies = list;
+  }
+  config.quark = { ...(config.quark || {}), nickname: nickname || '', checkedAt: Date.now() };
+  saveConfig();
+};
+const clearQuarkCookie = () => {
+  const fp = getCookieFile(QUARK_COOKIE_NAME);
+  if (fs.existsSync(fp)) fs.unlinkSync(fp);
+  config.cookies = (config.cookies || []).filter(c => c.name !== QUARK_COOKIE_NAME);
+  config.quark = { ...(config.quark || {}), nickname: '' };
+  saveConfig();
+};
+
 const isValidUrl = (url) => {
   try {
     const u = new URL(url);
@@ -842,9 +902,12 @@ const createTask = (url, options = {}) => {
     throw new Error(`Invalid URL (only http/https allowed): ${url}`);
   }
   // 去重: 相同 URL 且状态为 downloading/pending 时拒绝
-  for (const [id, t] of tasks) {
-    if (t.url === url && (t.status === 'pending' || t.status === 'downloading')) {
-      throw new Error(`任务已存在: ${url} (${id})`);
+  // 夸克任务的 URL 是所属分享链接, 一个分享对应多个文件, 由 createQuarkTask 按文件名去重
+  if (options.kind !== 'quark') {
+    for (const [id, t] of tasks) {
+      if (t.url === url && (t.status === 'pending' || t.status === 'downloading')) {
+        throw new Error(`任务已存在: ${url} (${id})`);
+      }
     }
   }
   _taskIdCounter++;
@@ -1199,6 +1262,11 @@ const buildYtDlpArgs = (task) => {
   // v0.5.0: 视频转码
   if (config.recodeVideo) args.push('--recode-video', String(config.recodeVideo));
   if (config.recodeFormat) args.push('--recode-video-format', String(config.recodeFormat));
+  // FFmpeg 路径 (任务可覆盖; yt-dlp 转码/合并时调用, 缺省用系统 PATH/FFMPEG_BIN)
+  const ffPath = opts.ffmpegPath || config.ffmpegPath || '';
+  if (ffPath && fs.existsSync(ffPath)) {
+    args.push('--ffmpeg-location', String(ffPath));
+  }
   // URL
   args.push(task.url);
   return args;
@@ -1220,6 +1288,10 @@ const startTask = (id) => {
     broadcast('task-updated', task);
     LOG('[start] concurrent limit reached, queued:', id);
     return true;
+  }
+  // 夸克网盘直链任务: 不走 yt-dlp
+  if (task.options && task.options.kind === 'quark') {
+    return startQuarkTask(task);
   }
   // 检查 yt-dlp binary
   if (!fs.existsSync(YT_DLP_BIN)) {
@@ -1427,6 +1499,223 @@ const retryTask = (id) => {
   broadcast('task-updated', task);
   return startTask(id);
 };
+
+// ══════════════════════════════════════════════════════════════════
+// 模块 4.5: 夸克追更 (v0.8.0)
+// 分享 → 转存 → 增量下载; 复用任务体系 (options.kind === 'quark')
+// ══════════════════════════════════════════════════════════════════
+const _quarkSafeSeg = (s) => {
+  const t = sanitizeFilename(s);
+  return (!t || t === '.' || t === '..') ? '_' : t;
+};
+const createQuarkTask = ({ sub, file, localRoot }) => {
+  const root = localRoot || path.join(config.downloadPath, sanitizeFilename(sub.name));
+  const relPath = String(file.relPath || file.name);
+  const parts = relPath.split('/');
+  const fileName = parts.pop() || file.name;
+  const folder = path.join(root, ...parts.map(_quarkSafeSeg));
+  for (const [, t] of tasks) {
+    if (t.options && t.options.kind === 'quark' && t.options.quarkRelPath === relPath &&
+        (t.status === 'pending' || t.status === 'downloading')) {
+      throw new Error('该文件已有下载任务');
+    }
+  }
+  const task = createTask(sub.shareUrl, {
+    kind: 'quark',
+    quarkFid: file.fid,
+    quarkCloudFid: file.fid,
+    quarkName: fileName,
+    quarkRelPath: relPath,
+    quarkSize: file.size,
+    quarkSubId: sub.id,
+    _downloadFolder: folder,
+    tags: ['夸克'],
+  });
+  task.title = file.name;
+  task.extractor = 'Quark';
+  task.uploader = sub.name;
+  task.ext = String(file.name).split('.').pop().toLowerCase();
+  task.totalBytes = file.size || 0;
+  task.updatedAt = Date.now();
+  saveTasks();
+  broadcast('task-updated', task);
+  startTask(task.id);
+  return task;
+};
+
+// 下载完成后清理云盘转存副本 (仅删除本应用转存的账号文件, 不动原始分享)
+const cleanupQuarkCloud = async (task) => {
+  if (!task.options || task.options.kind !== 'quark' || !task.options.quarkCloudFid) return;
+  const sub = (config.quarkSubscriptions || []).find(s => s.id === task.options.quarkSubId);
+  const enabled = sub ? sub.deleteAfterDownload !== false
+    : Boolean(config.quark && config.quark.deleteAfterDownload !== false);
+  if (!enabled) return;
+  const cookie = readQuarkCookie();
+  if (!cookie) return;
+  try {
+    await new QuarkClient(cookie).deleteFiles([task.options.quarkCloudFid]);
+    task.options.quarkCloudDeleted = true;
+    delete task.options.quarkCleanupError;
+    LOG('[quark] 已删除云盘转存副本:', task.options.quarkRelPath || task.options.quarkName);
+  } catch (e) {
+    task.options.quarkCleanupError = String(e.message || e).slice(0, 200);
+    LOG('[quark] 删除云盘转存副本失败:', task.options.quarkName, e.message);
+  }
+  task.updatedAt = Date.now();
+  saveTasks();
+  broadcast('task-updated', task);
+};
+
+const startQuarkTask = (task) => {
+  const cookie = readQuarkCookie();
+  if (!cookie) {
+    task.status = 'error';
+    task.error = '未登录夸克, 请先扫码登录';
+    task.updatedAt = Date.now();
+    saveTasks();
+    broadcast('task-updated', task);
+    return false;
+  }
+  const folder = task.options._downloadFolder || path.join(config.downloadPath, 'quark');
+  const expected = Number(task.options.quarkSize) || 0;
+  let dest;
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    const baseName = sanitizeFilename(task.options.quarkName || task.title || 'video');
+    dest = path.join(folder, baseName);
+    // 同名但大小不同 (不同来源/版本): 加任务后缀, 避免互相覆盖
+    if (expected > 0 && fs.existsSync(dest) && fs.statSync(dest).size < expected * 0.99) {
+      const ext = path.extname(baseName);
+      const stem = ext ? baseName.slice(0, -ext.length) : baseName;
+      dest = path.join(folder, `${stem} [${task.id.slice(-6)}]${ext}`);
+    }
+  } catch (e) {
+    task.status = 'error';
+    task.error = '创建下载目录失败: ' + e.message;
+    saveTasks();
+    broadcast('task-updated', task);
+    return false;
+  }
+  try {
+    if (expected > 0 && fs.existsSync(dest) && fs.statSync(dest).size >= expected * 0.99) {
+      task.filename = path.basename(dest);
+      task.totalBytes = fs.statSync(dest).size;
+      task.downloadedBytes = task.totalBytes;
+      task.progress = 100;
+      task.status = 'completed';
+      task.completedAt = Date.now();
+      addToHistory(task);
+      saveTasks();
+      broadcast('task-updated', task);
+      cleanupQuarkCloud(task).catch(e => LOG('[quark] cleanup error:', e.message));
+      scheduleNext();
+      return true;
+    }
+  } catch (e) { /* 继续下载 */ }
+
+  task.status = 'downloading';
+  task.error = '';
+  task.progress = 0;
+  task.downloadedBytes = 0;
+  task.totalBytes = expected;
+  task.speed = 0;
+  task.eta = 0;
+  task.filename = path.basename(dest);
+  task.updatedAt = Date.now();
+  saveTasks();
+  broadcast('task-updated', task);
+
+  const ac = new AbortController();
+  _procs.set(task.id, { kill: () => ac.abort() });
+  LOG('[quark] start task', task.id, 'file=', task.options.quarkName);
+
+  (async () => {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (ac.signal.aborted) break;
+      try {
+        await downloadQuarkFile({
+          client: new QuarkClient(cookie),
+          fid: task.options.quarkFid,
+          dest,
+          aria2cPath: ARIA2C_BIN,
+          connections: Number(config.aria2cConnections) || 16,
+          expectedSize: expected,
+          signal: ac.signal,
+          onProgress: (p) => {
+            if (task.status !== 'downloading') return;
+            task.downloadedBytes = p.downloadedBytes;
+            if (p.totalBytes) task.totalBytes = p.totalBytes;
+            task.progress = p.progress;
+            task.speed = p.speed;
+            task.eta = p.eta;
+            task.updatedAt = Date.now();
+            broadcast('task-progress', task);
+          },
+        });
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (ac.signal.aborted || e.name === 'AbortError') break;
+        LOG('[quark] download attempt', attempt + 1, 'failed:', e.message);
+        await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+    _procs.delete(task.id);
+    if (task.status === 'stopped' || task.status === 'paused') {
+      task.updatedAt = Date.now();
+      saveTasks();
+      broadcast('task-updated', task);
+      scheduleNext();
+      return;
+    }
+    if (lastErr) {
+      task.status = 'error';
+      task.error = String(lastErr.message || lastErr).slice(0, 300);
+    } else {
+      try {
+        const st = fs.statSync(dest);
+        task.filename = path.basename(dest);
+        task.totalBytes = st.size;
+        task.downloadedBytes = st.size;
+        task.progress = 100;
+        task.speed = 0;
+        task.eta = 0;
+        task.status = 'completed';
+        task.completedAt = Date.now();
+        addToHistory(task);
+        await cleanupQuarkCloud(task);
+      } catch (e) {
+        if (task.status !== 'completed') {
+          task.status = 'error';
+          task.error = '下载完成但未找到文件';
+        }
+      }
+    }
+    task.updatedAt = Date.now();
+    saveTasks();
+    broadcast('task-updated', task);
+    LOG('[quark] done task', task.id, 'status=' + task.status);
+    scheduleNext();
+  })();
+  return true;
+};
+
+const quarkSync = createQuarkSync({
+  getConfig: () => config,
+  saveConfig: () => saveConfig(),
+  log: (...args) => LOG(...args),
+  readQuarkCookie,
+  getDownloadPath: () => config.downloadPath,
+  createQuarkTask,
+});
+
+const quarkQrLogin = new QrLoginManager({
+  saveCookie: (cookie, nickname) => saveQuarkCookie(cookie, nickname),
+});
+// main() 启动后装配, 用于设置变更后重建定时器
+let rearmQuarkTimer = null;
 
 // ── parseAndCreateTask: 先解析再建文件夹+info.txt, 然后开始下载 ──────────
 const parseAndCreateTask = async (url, options = {}) => {
@@ -1704,8 +1993,18 @@ const infoUrl = (url, cookieName) => {
     proc.on('close', (code) => {
       clearTimeout(timer);
       if (code !== 0) return reject(new Error(err.trim() || `exit ${code}`));
+      let info;
       try {
-        const info = JSON.parse(out);
+        info = JSON.parse(out);
+      } catch (e) {
+        // yt-dlp --dump-json emits one JSON object per line for playlists;
+        // take the first object instead of failing the whole preview.
+        const firstLine = out.split('\n').map(s => s.trim()).find(s => s.startsWith('{') && s.endsWith('}'));
+        if (!firstLine) return reject(new Error('parse failed: ' + e.message));
+        try { info = JSON.parse(firstLine); }
+        catch (e2) { return reject(new Error('parse failed: ' + e2.message)); }
+      }
+      try {
         resolve({
           id: info.id,
           title: info.title,
@@ -1788,6 +2087,112 @@ const searchYoutube = (query, cookieName) => {
     });
     proc.on('error', reject);
   });
+};
+
+// ── B 站搜索 (不依赖 YouTube, 使用 B 站公开搜索接口) ──────────────
+let _biliCookie = '', _biliCookieAt = 0;
+const _biliUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+const _biliStrip = (s) => String(s || '')
+  .replace(/<[^>]+>/g, '')
+  .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+const _biliDuration = (s) => {
+  if (typeof s === 'number') return s;
+  const p = String(s || '').split(':').map(Number);
+  if (!p.length || p.some(Number.isNaN)) return 0;
+  if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+  if (p.length === 2) return p[0] * 60 + p[1];
+  return p[0] || 0;
+};
+const _biliGetCookie = async () => {
+  if (_biliCookie && Date.now() - _biliCookieAt < 10 * 60 * 1000) return _biliCookie;
+  const r = await fetch('https://www.bilibili.com/', {
+    headers: { 'User-Agent': _biliUA, 'Accept-Language': 'zh-CN,zh;q=0.9' },
+    signal: AbortSignal.timeout(10000),
+  });
+  let raw = [];
+  if (typeof r.headers.getSetCookie === 'function') raw = r.headers.getSetCookie();
+  let cookie = raw.map(c => String(c).split(';')[0]).filter(Boolean).join('; ');
+  if (!cookie) {
+    const sc = r.headers.get('set-cookie') || '';
+    const m = sc.match(/(?:^|,\s*)(buvid3=[^;]+)/);
+    if (m) cookie = m[1];
+  }
+  if (!cookie) cookie = 'buvid3=' + crypto.randomUUID().toUpperCase() + 'infoc';
+  _biliCookie = cookie;
+  _biliCookieAt = Date.now();
+  return cookie;
+};
+const _biliSearchOnce = async (searchType, query, cookie) => {
+  const url = 'https://api.bilibili.com/x/web-interface/search/type?search_type=' + searchType +
+    '&page=1&page_size=20&keyword=' + encodeURIComponent(query);
+  const headers = {
+    'User-Agent': _biliUA,
+    'Referer': 'https://www.bilibili.com/',
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'zh-CN,zh;q=0.9',
+  };
+  if (cookie) headers['Cookie'] = cookie;
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+  if (r.status === 412) { const e = new Error('B站搜索被风控 (412)'); e.code = 412; throw e; }
+  if (!r.ok) throw new Error('B站搜索 HTTP ' + r.status);
+  const j = await r.json();
+  if (j.code !== 0) { const e = new Error('B站搜索失败: ' + (j.message || j.code)); e.code = j.code; throw e; }
+  return (j.data && j.data.result) || [];
+};
+const searchBilibili = async (query, cookieName) => {
+  const q = (query || '').trim();
+  if (!q) throw new Error('query is required');
+  if (typeof fetch !== 'function') throw new Error('当前 Node 不支持 fetch，请升级 nodejs_v24');
+  let cookie = '';
+  try { cookie = await _biliGetCookie(); } catch (e) { cookie = 'buvid3=' + crypto.randomUUID().toUpperCase() + 'infoc'; }
+  const run = async (type) => {
+    try { return await _biliSearchOnce(type, q, cookie); }
+    catch (e) {
+      if (e.code === 412 || e.code === -412) {
+        _biliCookie = ''; _biliCookieAt = 0;
+        cookie = await _biliGetCookie();
+        return await _biliSearchOnce(type, q, cookie);
+      }
+      throw e;
+    }
+  };
+  let bangumi = [], videos = [], lastErr = null;
+  try { bangumi = await run('media_bangumi'); } catch (e) { lastErr = e; }
+  try { videos = await run('video'); } catch (e) { lastErr = e; }
+  const seasonResults = bangumi.map(it => {
+    if (!it || !it.season_id) return null;
+    return {
+      id: 'ss' + it.season_id,
+      title: _biliStrip(it.title),
+      url: it.url || ('https://www.bilibili.com/bangumi/play/ss' + it.season_id),
+      thumbnail: it.cover || '',
+      duration: 0,
+      uploader: it.season_type_name || 'Bilibili 番剧',
+      uploadDate: it.pubtime ? new Date(it.pubtime * 1000).toISOString().slice(0, 10).replace(/-/g, '') : '',
+      viewCount: 0,
+      extractor: 'Bilibili 番剧',
+    };
+  }).filter(Boolean);
+  const videoResults = videos.map(it => {
+    const bvid = it && it.bvid;
+    if (!bvid) return null;
+    const pic = (it.pic || '').trim();
+    return {
+      id: bvid,
+      title: _biliStrip(it.title),
+      url: it.arcurl || ('https://www.bilibili.com/video/' + bvid),
+      thumbnail: pic ? (pic.startsWith('//') ? 'https:' + pic : pic) : '',
+      duration: _biliDuration(it.duration),
+      uploader: _biliStrip(it.author),
+      uploadDate: it.pubdate ? new Date(it.pubdate * 1000).toISOString().slice(0, 10).replace(/-/g, '') : '',
+      viewCount: Number(it.play) || 0,
+      extractor: 'Bilibili',
+    };
+  }).filter(Boolean);
+  const all = seasonResults.concat(videoResults).slice(0, 30);
+  if (!all.length && lastErr) throw lastErr;
+  return all;
 };
 
 // ── 下载历史持久化 (借鉴 ytDownloader DownloadHistory) ────────────────
@@ -2156,7 +2561,7 @@ const startAISummary = async (url) => {
       let title = (info && info.title) || '';
       if (info) t.videoTitle = info.title;
       // 用 yt-dlp 一次性下载字幕到临时目录 (不下载视频)
-      const tmpDir = path.join(os.tmpdir(), 'fnytdlp-ai-' + Date.now());
+      const tmpDir = path.join(os.tmpdir(), 'fndown-ai-' + Date.now());
       fs.mkdirSync(tmpDir, { recursive: true });
       try {
         t.progress = '调用 yt-dlp 提取字幕 (可能需要 10-30s)...';
@@ -2681,13 +3086,13 @@ const startAISummary = async (url) => {
         sendJSON(res, 500, { error: e.message });
       }
     }
-    // ── /api/search (YouTube 搜索) ──
+    // ── /api/search (B 站搜索) ──
     else if (pathname === '/api/search' && req.method === 'POST') {
       const body = await parseBody(req);
       const query = (body.query || '').trim();
       if (!query) return sendJSON(res, 400, { error: 'query is required' });
       try {
-        const results = await searchYoutube(query, body.cookieName);
+        const results = await searchBilibili(query, body.cookieName);
         sendJSON(res, 200, { results, query });
       } catch (e) {
         sendJSON(res, 500, { error: e.message });
@@ -2806,7 +3211,9 @@ const startAISummary = async (url) => {
     }
     // ── config API ──
     else if (pathname === '/api/config' && req.method === 'GET') {
-      sendJSON(res, 200, { ...config });
+      // quarkSubscriptions 含内部台账, 不随通用配置返回 (走 /api/quark/subscriptions)
+      const { quarkSubscriptions, ...restCfg } = config;
+      sendJSON(res, 200, { ...restCfg });
     }
     // v0.6.0: 缩略图代理 + 缓存 (借鉴 VidBee thumbnail-cache)
     else if (pathname === '/api/proxy-thumbnail' && req.method === 'GET') {
@@ -2869,6 +3276,17 @@ const startAISummary = async (url) => {
       saveConfig();
       sendJSON(res, 200, { ok: true, config });
     }
+    // ── FFmpeg 自动检测 ──
+    else if (pathname === '/api/ffmpeg/detect' && req.method === 'POST') {
+      const found = detectFFmpeg();
+      if (found) {
+        config.ffmpegPath = found;       // 自动保存, 转码时生效
+        saveConfig();
+        sendJSON(res, 200, { ok: true, path: found, autoSaved: true });
+      } else {
+        sendJSON(res, 200, { ok: false, path: '', autoSaved: false, checked: detectFFmpegChecked() });
+      }
+    }
     // ── 订阅管理 ──
     else if (pathname === '/api/subscriptions' && req.method === 'GET') {
       sendJSON(res, 200, { subscriptions: config.subscriptions || [] });
@@ -2910,6 +3328,111 @@ const startAISummary = async (url) => {
       const targetName = body && body.name;
       const results = await checkSubscriptions(targetName);
       sendJSON(res, 200, { ok: true, results });
+    }
+    // ══ 夸克追更 (v0.8.0) ══
+    else if (pathname === '/api/quark/status' && req.method === 'GET') {
+      const q = config.quark || {};
+      let loggedIn = Boolean(readQuarkCookie());
+      let nickname = q.nickname || '';
+      if (!loggedIn) nickname = '';
+      sendJSON(res, 200, {
+        loggedIn,
+        nickname,
+        checkMinutes: Number(q.checkMinutes) || 30,
+        aria2c: fs.existsSync(ARIA2C_BIN),
+        subscriptions: quarkSync.getSubs(),
+      });
+    }
+    else if (pathname === '/api/quark/login/start' && req.method === 'POST') {
+      try {
+        const r = await quarkQrLogin.start();
+        sendJSON(res, 200, r);
+      } catch (e) { sendJSON(res, 500, { error: e.message }); }
+    }
+    else if (pathname === '/api/quark/login/poll' && req.method === 'GET') {
+      const u = new URL(req.url, 'http://localhost');
+      const token = u.searchParams.get('token') || '';
+      if (!token) return sendJSON(res, 400, { error: 'token required' });
+      try {
+        const r = await quarkQrLogin.poll(token);
+        sendJSON(res, 200, r);
+      } catch (e) { sendJSON(res, 500, { error: e.message }); }
+    }
+    else if (pathname === '/api/quark/login/cookie' && req.method === 'POST') {
+      const body = await parseBody(req);
+      const cookie = String(body.cookie || '').trim();
+      if (!cookie) return sendJSON(res, 400, { error: 'cookie required' });
+      try {
+        const info = await new QuarkClient(cookie).accountInfo();
+        const nickname = info.nickname || '';
+        if (!nickname) return sendJSON(res, 400, { error: 'Cookie 无效' });
+        saveQuarkCookie(cookie, nickname);
+        sendJSON(res, 200, { ok: true, nickname });
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname === '/api/quark/logout' && req.method === 'POST') {
+      clearQuarkCookie();
+      sendJSON(res, 200, { ok: true });
+    }
+    else if (pathname === '/api/quark/preview' && req.method === 'POST') {
+      const body = await parseBody(req);
+      try {
+        const r = await quarkSync.preview(body.shareUrl);
+        sendJSON(res, 200, r);
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname === '/api/quark/subscriptions' && req.method === 'GET') {
+      sendJSON(res, 200, { subscriptions: quarkSync.getSubs() });
+    }
+    else if (pathname === '/api/quark/subscriptions' && req.method === 'POST') {
+      const body = await parseBody(req);
+      try {
+        const sub = await quarkSync.add({
+          shareUrl: body.shareUrl,
+          name: body.name,
+          savePath: body.savePath,
+          localDir: body.localDir,
+          enabled: body.enabled,
+          deleteAfterDownload: body.deleteAfterDownload,
+        });
+        sendJSON(res, 200, { ok: true, subscription: sub });
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname.startsWith('/api/quark/subscriptions/') && req.method === 'DELETE') {
+      const id = pathname.substring('/api/quark/subscriptions/'.length);
+      try {
+        quarkSync.remove(id);
+        sendJSON(res, 200, { ok: true });
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname.match(/^\/api\/quark\/subscriptions\/[^/]+\/check$/) && req.method === 'POST') {
+      const id = pathname.split('/')[4];
+      try {
+        const r = quarkSync.check(id);
+        sendJSON(res, 200, { ok: true, ...r });
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname.match(/^\/api\/quark\/subscriptions\/[^/]+\/cleanup$/) && req.method === 'POST') {
+      const id = pathname.split('/')[4];
+      const body = await parseBody(req);
+      try {
+        const sub = quarkSync.setCleanup(id, body.enabled !== false);
+        sendJSON(res, 200, { ok: true, subscription: sub });
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname === '/api/quark/check-all' && req.method === 'POST') {
+      try {
+        const r = quarkSync.checkAll();
+        sendJSON(res, 200, { ok: true, ...r });
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname === '/api/quark/settings' && req.method === 'POST') {
+      const body = await parseBody(req);
+      const minutes = Math.max(5, Math.min(1440, Number(body.checkMinutes) || 30));
+      config.quark = { ...(config.quark || {}), checkMinutes: minutes };
+      saveConfig();
+      if (typeof rearmQuarkTimer === 'function' && rearmQuarkTimer) rearmQuarkTimer();
+      sendJSON(res, 200, { ok: true, checkMinutes: minutes });
     }
     // ── cookies (多网站管理) ──
     else if (pathname === '/api/cookies' && req.method === 'GET') {
@@ -3068,7 +3591,7 @@ process.on('unhandledRejection', (reason) => {
 process.on('uncaughtException', (err) => {
   LOG('[FATAL] uncaughtException:', err.message);
   // 打印完整堆栈后正常退出, 由 fnOS 框架重启
-  console.error('[fnytdlp] FATAL uncaughtException:', err.stack);
+  console.error('[fndown] FATAL uncaughtException:', err.stack);
   process.exit(1);
 });
 const main = () => {
@@ -3079,24 +3602,27 @@ const main = () => {
   });
   httpServer.on('error', (e) => { LOG('[FATAL] HTTP error:', e.message); process.exit(1); });
   httpServer.listen(PORT, '127.0.0.1', () => LOG('HTTP listening on ' + PORT));
-  // UNIX socket (fnOS 网关代理)
-  const sockServer = http.createServer((req, res) => {
-    req.path = req.url.split('?')[0];
-    handle(req, res);
-  });
-  if (fs.existsSync(SOCK_PATH)) {
-    try { fs.unlinkSync(SOCK_PATH); LOG('[sock] removed stale socket'); } catch (e) { LOG('[sock] unlink failed:', e.message); }
-  }
-  sockServer.on('error', (e) => {
-    if (e.code === 'EADDRINUSE') {
-      LOG('[sock] EADDRINUSE, retrying...');
-      try { fs.unlinkSync(SOCK_PATH); } catch (e) {}
-      sockServer.listen(SOCK_PATH);
-    } else {
-      LOG('[FATAL] sock error:', e.message); process.exit(1);
+  // UNIX socket (fnOS 网关代理) — Windows 无 unix socket, 本地调试仅走 HTTP
+  let sockServer = null;
+  if (process.platform !== 'win32') {
+    sockServer = http.createServer((req, res) => {
+      req.path = req.url.split('?')[0];
+      handle(req, res);
+    });
+    if (fs.existsSync(SOCK_PATH)) {
+      try { fs.unlinkSync(SOCK_PATH); LOG('[sock] removed stale socket'); } catch (e) { LOG('[sock] unlink failed:', e.message); }
     }
-  });
-  sockServer.listen(SOCK_PATH, () => LOG('UNIX socket listening on ' + SOCK_PATH));
+    sockServer.on('error', (e) => {
+      if (e.code === 'EADDRINUSE') {
+        LOG('[sock] EADDRINUSE, retrying...');
+        try { fs.unlinkSync(SOCK_PATH); } catch (e) {}
+        sockServer.listen(SOCK_PATH);
+      } else {
+        LOG('[FATAL] sock error:', e.message); process.exit(1);
+      }
+    });
+    sockServer.listen(SOCK_PATH, () => LOG('UNIX socket listening on ' + SOCK_PATH));
+  }
   // shutdown
   const shutdown = () => {
     LOG('shutting down');
@@ -3115,7 +3641,7 @@ const main = () => {
     for (const [id, proc] of _procs) {
       try { proc.kill('SIGTERM'); } catch (e) {}
     }
-    try { sockServer.close(); } catch (e) {}
+    try { if (sockServer) sockServer.close(); } catch (e) {}
     try { httpServer.close(); } catch (e) {}
     process.exit(0);
   };
@@ -3130,6 +3656,20 @@ const main = () => {
       }
     }).catch(e => LOG('[sub] auto-check error:', e.message));
   }, 300000); // 5 分钟
+  // 夸克追更定时检查 (默认 30 分钟, 可在界面调整; 未登录时跳过)
+  let _quarkTimer = null;
+  const armQuarkTimer = () => {
+    if (_quarkTimer) clearInterval(_quarkTimer);
+    const minutes = Math.max(5, Number(config.quark && config.quark.checkMinutes) || 30);
+    _quarkTimer = setInterval(() => {
+      if (!readQuarkCookie()) return;
+      try { quarkSync.checkAll(); } catch (e) { LOG('[quark] auto-check error:', e.message); }
+    }, minutes * 60000);
+  };
+  armQuarkTimer();
+  rearmQuarkTimer = armQuarkTimer;
+  process.on('SIGTERM', () => { try { clearInterval(_quarkTimer); } catch (e) {} });
+  process.on('SIGINT', () => { try { clearInterval(_quarkTimer); } catch (e) {} });
   // yt-dlp 版本已在启动时检查 (line 134), 此处不再重复
   LOG('=== server ready ===');
 };

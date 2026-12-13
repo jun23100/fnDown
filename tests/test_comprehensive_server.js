@@ -1,5 +1,5 @@
 /**
- * fnytdlp 全面测试 - 服务器端纯函数 + 前端纯函数
+ * fndown 全面测试 - 服务器端纯函数 + 前端纯函数
  * 覆盖 sanitizeFilename / isValidUrl / isSystemPath / formatBytes / esc 等
  *
  * 从 server.js 提取纯函数源码独立测试
@@ -209,7 +209,7 @@ describe('isSystemPath', () => {
     assert.ok(!isSystemPath('/home/user/downloads'));
     assert.ok(!isSystemPath('/tmp/videos'));
     assert.ok(!isSystemPath('/mnt/disk1'));
-    assert.ok(!isSystemPath('/vol3/@appdata/fnytdlp'));
+    assert.ok(!isSystemPath('/vol3/@appdata/fndown'));
   });
 });
 

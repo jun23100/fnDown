@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { parseShareUrl, isVideoFile, normalizeDedupeName } from '../ui/quark/quark-api.js';
+import { parseAriaSummary } from '../ui/quark/quark-download.js';
+
+test('parseShareUrl 基础分享链接', () => {
+  const r = parseShareUrl('https://pan.quark.cn/s/abc123DEF');
+  assert.equal(r.pwdId, 'abc123DEF');
+  assert.equal(r.passcode, '');
+  assert.equal(r.fid, '');
+  assert.equal(r.url, 'https://pan.quark.cn/s/abc123DEF');
+});
+
+test('parseShareUrl 带提取码和子目录 fid', () => {
+  const r = parseShareUrl('https://pan.quark.cn/s/abc123?pwd=12ab#/list/share/0123456789abcdef0123456789abcdef');
+  assert.equal(r.pwdId, 'abc123');
+  assert.equal(r.passcode, '12ab');
+  assert.equal(r.fid, '0123456789abcdef0123456789abcdef');
+  assert.equal(r.url, 'https://pan.quark.cn/s/abc123?pwd=12ab');
+});
+
+test('parseShareUrl 拒绝非夸克链接', () => {
+  assert.throws(() => parseShareUrl('https://example.com/s/abc'), /仅支持/);
+  assert.throws(() => parseShareUrl(''), /为空/);
+  assert.throws(() => parseShareUrl('not a url'), /无效/);
+});
+
+test('isVideoFile 视频扩展名', () => {
+  assert.ok(isVideoFile('EP01.mkv'));
+  assert.ok(isVideoFile('a.MP4'));
+  assert.ok(isVideoFile('x.ts'));
+  assert.ok(!isVideoFile('cover.jpg'));
+  assert.ok(!isVideoFile('notes.txt'));
+  assert.ok(!isVideoFile('noext'));
+});
+
+test('normalizeDedupeName 去除重名后缀', () => {
+  assert.equal(normalizeDedupeName('EP01 (1).mp4'), 'EP01.mp4');
+  assert.equal(normalizeDedupeName('EP01 (12).mkv'), 'EP01.mkv');
+  assert.equal(normalizeDedupeName('EP01.mp4'), 'EP01.mp4');
+  assert.equal(normalizeDedupeName('S01E01 (1080p).mp4'), 'S01E01 (1080p).mp4');
+});
+
+test('parseAriaSummary 解析 aria2 汇总行', () => {
+  const p = parseAriaSummary('[#8f3a12 184MiB/512MiB(36%) CN:16 DL:32MiB ETA:10s]');
+  assert.equal(p.totalBytes, 512 * 1024 ** 2);
+  assert.equal(p.downloadedBytes, 184 * 1024 ** 2);
+  assert.equal(p.progress, 36);
+  assert.equal(p.speed, 32 * 1024 ** 2);
+  assert.equal(p.eta, 10);
+});
+
+test('parseAriaSummary 支持 KiB 与无 ETA', () => {
+  const p = parseAriaSummary('[#abc 1.5KiB/2.0KiB(75%) CN:1 DL:512B]');
+  assert.equal(p.totalBytes, Math.round(2.0 * 1024));
+  assert.equal(p.speed, 512);
+  assert.equal(p.eta, 0);
+});
+
+test('parseAriaSummary 忽略非进度行', () => {
+  assert.equal(parseAriaSummary('06/13 12:00:00 [NOTICE] Download complete'), null);
+});

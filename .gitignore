@@ -1,6 +1,7 @@
 # Runtime artifacts
 node_modules/
 data/
+.local/
 *.log
 *.db
 *.sqlite

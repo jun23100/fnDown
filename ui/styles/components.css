@@ -1008,6 +1008,32 @@ html[data-theme='light'] .toast.info {
   font-weight: 600;
 }
 
+/* 质量预设 + 容器格式按钮 (点击无反应修复: 补齐基础样式与选中态) */
+.quality-btn, .container-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: all var(--t-fast);
+}
+.quality-btn:hover, .container-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+  border-color: var(--border);
+}
+.quality-btn.active, .container-btn.active {
+  background: var(--accent-muted);
+  color: var(--accent);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+
 /* 高级选项折叠区 */
 .form-advanced {
   margin-top: 8px;
@@ -1042,7 +1068,7 @@ html[data-theme='light'] .toast.info {
   border-bottom: 1px solid var(--border-subtle);
 }
 
-/* ===== fnytdlp 特定样式 ===== */
+/* ===== fndown 特定样式 ===== */
 /* 视频信息卡片 (info preview) */
 .info-card {
   display: flex;
@@ -1393,4 +1419,111 @@ html[data-theme='light'] .toast.info {
 .skeleton-card-status {
   height: 12px;
   width: 20%;
+}
+
+/* ══ 夸克追更 (v0.8.0) ══ */
+.quark-login-card {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  background: var(--color-surface-1, rgba(255,255,255,0.03));
+}
+.quark-account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.quark-account-state {
+  font-weight: 600;
+  margin-right: auto;
+}
+.quark-qr-wrap {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.quark-qr-wrap img {
+  border-radius: 8px;
+  background: #fff;
+  padding: 6px;
+}
+.quark-cookie-form {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.quark-cookie-form textarea {
+  flex: 1;
+  min-height: 64px;
+}
+.quark-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  margin: 6px 0 10px;
+}
+.quark-section-title .form-hint {
+  font-weight: 400;
+}
+.quark-section-title .btn {
+  margin-left: auto;
+}
+.quark-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.quark-sub-item {
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.quark-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quark-sub-name {
+  font-weight: 600;
+  margin-right: auto;
+  word-break: break-all;
+}
+.quark-sub-meta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  word-break: break-all;
+}
+.quark-sub-meta .err {
+  color: var(--color-danger);
+}
+.quark-sub-actions {
+  display: flex;
+  gap: 6px;
+}
+.quark-add-card {
+  border: 1px dashed var(--color-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.quark-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+.quark-badge.running {
+  color: var(--color-primary, #3b82f6);
+  border-color: currentColor;
 }
