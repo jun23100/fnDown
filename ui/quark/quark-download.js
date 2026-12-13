@@ -191,18 +191,13 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const speed = Math.round(delta / dt);
         if (!winInit) { winBytes = st.size; winT = now; winInit = true; }
         if (!allowSlow && !signal?.aborted) {
-          // 快速模式: 用 5s 窗口平均速度判断, 累计低速 20s 或停滞 30s 换链路
-          const winSec = (now - winT) / 1000;
-          if (winSec >= 5) {
-            const avg = (st.size - winBytes) / Math.max(1, winSec);
-            if (avg < 50 * 1024) slowAccum += winSec;
-            else slowAccum = 0;
-            winT = now;
-            winBytes = st.size;
-            if (slowAccum >= 20 || (delta === 0 && now - lastChangeAt > 30000)) {
+          // 快速模式: 本次尝试的长期平均速度 <50KB/s 且已跑满 30s, 或完全停滞 30s 即换链路
+          const elapsed = (now - winT) / 1000;
+          if (elapsed >= 30) {
+            const overall = (st.size - winBytes) / Math.max(1, elapsed);
+            if (overall < 50 * 1024 || (delta === 0 && now - lastChangeAt > 30000)) {
               console.log('[quark] aria2 slow/stalled, switching link');
               try { proc.kill('SIGTERM'); } catch (e) {}
-              slowAccum = 0;
               lastChangeAt = now;
             }
           }
