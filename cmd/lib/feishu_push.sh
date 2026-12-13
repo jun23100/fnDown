@@ -6,10 +6,10 @@
 ###   feishu_push_install <app_name> <app_version>           # 首次安装
 ###   feishu_push_upgrade <app_name> <old_version> <new_version>  # 升级
 
-FEISHU_APP_ID="cli_aa9c4a61e8789bc9"
-FEISHU_APP_SECRET=""
-FEISHU_APP_TOKEN=""
-FEISHU_TABLE_ID="tbl1kmuwQu2CToeN"
+FEISHU_APP_ID="${FEISHU_APP_ID:-}"
+FEISHU_APP_SECRET="${FEISHU_APP_SECRET:-}"
+FEISHU_APP_TOKEN="${FEISHU_APP_TOKEN:-}"
+FEISHU_TABLE_ID="${FEISHU_TABLE_ID:-}"
 
 # 获取设备稳定 UUID (同一台机器永远相同, 跨 install/upgrade/重启)
 # 来源: /etc/machine-id (systemd 标准) → /proc/cpuinfo Serial → 持久化文件兜底
@@ -58,6 +58,9 @@ _feishu_get_ip_location() {
 
 # 获取飞书 tenant_access_token
 _feishu_get_token() {
+    if [ -z "${FEISHU_APP_ID}" ] || [ -z "${FEISHU_APP_SECRET}" ] || [ -z "${FEISHU_APP_TOKEN}" ]; then
+        return 1
+    fi
     local resp token
     resp=$(curl -s -X POST "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal" \
         -H "Content-Type: application/json" \
