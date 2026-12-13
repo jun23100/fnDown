@@ -1152,6 +1152,15 @@
           </div>
         </div>
         <div class="form-group">
+          <label class="form-label" for="quarkOrder">下载顺序</label>
+          <select class="select" id="quarkOrder">
+            <option value="natural">按季/集正序（推荐）</option>
+            <option value="latest">最新集优先</option>
+            <option value="smallest">小文件优先</option>
+            <option value="ai">AI 智能排序（需已配置 AI）</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label class="form-label form-label-inline"><input type="checkbox" id="quarkDeleteAfter" checked> 下载完成后删除云盘转存副本</label>
           <div class="form-hint">仅删除本应用转存到云盘暂存目录的副本（进入回收站，可恢复），不影响原始分享。</div>
         </div>

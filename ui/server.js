@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.23';
+const VERSION = '0.8.24';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1736,6 +1736,32 @@ const startQuarkTask = (task) => {
   return true;
 };
 
+
+// 用已配置的 AI 模型为夸克文件推荐下载顺序 (失败则调用方回退自然排序)
+async function aiSortQuarkFiles(files) {
+  if (!Array.isArray(files) || files.length < 2 || files.length > 300) return null;
+  const cfg = _resolveAIConfig();
+  if (!cfg.apiKey || !cfg.baseUrl) return null;
+  const list = files.map((f, i) => `${i}. ${f.name}`).join('\n');
+  const prompt = `下面是待下载视频文件列表（可能包含多季、多集、多版本或花絮）。请给出最合理的下载顺序：\n`
+    + `1) 同一季按集数从小到大；多季从第 1 季开始；\n`
+    + `2) 正片优先，预告/花絮/样本/广告等排最后；\n`
+    + `3) 同一集有多个版本时，优先画质更高/体积更大的，其余版本排在其后。\n`
+    + `只输出 JSON 数组（元素为文件编号，覆盖全部编号，不要重复），不要任何解释。\n\n${list}`;
+  const res = await fetch(cfg.baseUrl.replace(/\+$/, '') + '/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+    body: JSON.stringify({ model: cfg.model, temperature: 0.1, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error('AI HTTP ' + res.status);
+  const j = await res.json();
+  const text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+  const m = String(text).match(/\[[\s\S]*?]/);
+  if (!m) return null;
+  const arr = JSON.parse(m[0]);
+  return Array.isArray(arr) ? arr : null;
+}
 const quarkSync = createQuarkSync({
   getConfig: () => config,
   saveConfig: () => saveConfig(),
@@ -1743,6 +1769,7 @@ const quarkSync = createQuarkSync({
   readQuarkCookie,
   getDownloadPath: () => config.downloadPath,
   createQuarkTask,
+  aiSortFiles: aiSortQuarkFiles,
 });
 
 const quarkQrLogin = new QrLoginManager({
@@ -3511,6 +3538,7 @@ const startAISummary = async (url) => {
           localDir: body.localDir,
           enabled: body.enabled,
           deleteAfterDownload: body.deleteAfterDownload,
+          order: body.order,
         });
         sendJSON(res, 200, { ok: true, subscription: sub });
       } catch (e) { sendJSON(res, 400, { error: e.message }); }
@@ -3527,6 +3555,14 @@ const startAISummary = async (url) => {
       try {
         const r = quarkSync.check(id);
         sendJSON(res, 200, { ok: true, ...r });
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname.match(/^\/api\/quark\/subscriptions\/[^/]+\/order$/) && req.method === 'POST') {
+      const id = pathname.split('/')[4];
+      const body = await parseBody(req);
+      try {
+        const sub = quarkSync.setOrder(id, body.order);
+        sendJSON(res, 200, { ok: true, subscription: sub });
       } catch (e) { sendJSON(res, 400, { error: e.message }); }
     }
     else if (pathname.match(/^\/api\/quark\/subscriptions\/[^/]+\/cleanup$/) && req.method === 'POST') {

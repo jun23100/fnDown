@@ -35,6 +35,49 @@ const trimObj = (obj, max) => {
 };
 
 
+
+// ── 下载顺序: 解析季/集, 支持自然序/最新优先/小文件优先/AI 排序 ──
+const _cnNum = { '一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10 };
+export const parseEpisodeInfo = (name) => {
+  const base = String(name || '');
+  let season = null, episode = null;
+  let m = base.match(/[Ss](\d{1,2})[Ee](\d{1,3})/);
+  if (m) { season = parseInt(m[1], 10); episode = parseInt(m[2], 10); }
+  if (episode === null) {
+    m = base.match(/第\s*(\d{1,3}|[一二三四五六七八九十])\s*[集话話期]/);
+    if (m) episode = _cnNum[m[1]] || parseInt(m[1], 10) || null;
+  }
+  if (episode === null) {
+    m = base.match(/\b(?:EP?|Episode)[ ._-]?(\d{1,3})\b/i);
+    if (m) episode = parseInt(m[1], 10);
+  }
+  if (episode === null) {
+    m = base.match(/[\[(【]\s*(\d{1,3})\s*[\])】]/);
+    if (m) episode = parseInt(m[1], 10);
+  }
+  return { season, episode };
+};
+
+const _cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+export const sortQuarkFiles = (files, mode = 'natural') => {
+  const arr = [...files];
+  if (mode === 'smallest') return arr.sort((a, b) => (a.size || 0) - (b.size || 0));
+  const info = new Map(arr.map(f => [f, parseEpisodeInfo(f.name)]));
+  const byEp = (a, b) => {
+    const ia = info.get(a), ib = info.get(b);
+    const sa = ia.season ?? 1, sb = ib.season ?? 1;
+    if (sa !== sb) return _cmp(sa, sb);
+    const ea = ia.episode, eb = ib.episode;
+    if (ea !== null && eb !== null && ea !== eb) return _cmp(ea, eb);
+    if (ea !== null && eb === null) return -1;
+    if (ea === null && eb !== null) return 1;
+    return String(a.relPath || a.name).localeCompare(String(b.relPath || b.name), 'zh-CN', { numeric: true });
+  };
+  arr.sort(byEp);
+  return mode === 'latest' ? arr.reverse() : arr;
+};
+
 // 按云盘可用容量挑选可转存文件; 放不下的留给下一批
 export const selectFilesByCapacity = (files, cap, { reserveMin = 200 * 1024 * 1024, reserveRatio = 0.03 } = {}) => {
   const reserve = Math.max(reserveMin, Math.round((cap.total || 0) * reserveRatio));
@@ -81,6 +124,7 @@ export const createQuarkSync = (ctx) => {
     localDir: s.localDir,
     enabled: s.enabled !== false,
     deleteAfterDownload: s.deleteAfterDownload !== false,
+    order: s.order || 'natural',
     createdAt: s.createdAt,
     lastCheckAt: s.lastCheckAt || 0,
     lastResult: s.lastResult || null,
@@ -113,6 +157,26 @@ export const createQuarkSync = (ctx) => {
       const newFiles = shareVideos.filter(v => !sub.seenShare[v.fid]);
       job.message = `分享内视频 ${shareVideos.length} 个, 新增 ${newFiles.length} 个`;
 
+      // 按订阅设置的顺序整理 (自然季集序 / 最新优先 / 小文件优先 / AI)
+      const mode = sub.order || 'natural';
+      let orderedFiles = sortQuarkFiles(newFiles, mode === 'ai' ? 'natural' : mode);
+      if (mode === 'ai' && orderedFiles.length > 1 && typeof ctx.aiSortFiles === 'function') {
+        try {
+          const aiOrder = await ctx.aiSortFiles(orderedFiles);
+          if (Array.isArray(aiOrder) && aiOrder.length === orderedFiles.length) {
+            const seen = new Set();
+            const reordered = [];
+            for (const i of aiOrder) {
+              if (Number.isInteger(i) && i >= 0 && i < orderedFiles.length && !seen.has(i)) {
+                seen.add(i); reordered.push(orderedFiles[i]);
+              }
+            }
+            for (let i = 0; i < orderedFiles.length; i++) if (!seen.has(i)) reordered.push(orderedFiles[i]);
+            if (reordered.length === orderedFiles.length) orderedFiles = reordered;
+          }
+        } catch (e) { ctx.log('[quark] AI 排序失败, 使用自然顺序:', e.message); }
+      }
+
       // 容量感知分批: 只转存当前可用空间放得下的一批; 下载完成并清理云盘副本后继续下一批
       let transferFiles = newFiles;
       if (newFiles.length > 0) {
@@ -120,7 +184,7 @@ export const createQuarkSync = (ctx) => {
         try { cap = await c.capacity(); } catch (e) { ctx.log('[quark] 容量查询失败:', e.message); }
         if (cap && cap.total > 0) {
           const gb = (n) => (n / 1024 / 1024 / 1024).toFixed(2) + 'GB';
-          const { picked } = selectFilesByCapacity(newFiles, cap);
+          const { picked } = selectFilesByCapacity(orderedFiles, cap);
           transferFiles = picked;
           job.message += `；云盘可用 ${gb(cap.free)}/${gb(cap.total)}，本批转存 ${picked.length} 个`;
           if (picked.length < newFiles.length) {
@@ -252,7 +316,7 @@ export const createQuarkSync = (ctx) => {
       };
     },
 
-    async add({ shareUrl, name, savePath, localDir, enabled = true, deleteAfterDownload }) {
+    async add({ shareUrl, name, savePath, localDir, enabled = true, deleteAfterDownload, order }) {
       const parsed = parseShareUrl(shareUrl);
       if (subs().some(s => s.pwdId === parsed.pwdId && (s.rootFid || '0') === (parsed.fid || '0'))) {
         throw new Error('该分享已添加');
@@ -277,6 +341,7 @@ export const createQuarkSync = (ctx) => {
         savePath: normalizedSavePath,
         localDir: String(localDir || '').trim() || sanitizeDir(displayName),
         enabled: enabled !== false,
+        order: ['natural','latest','smallest','ai'].includes(order) ? order : 'natural',
         deleteAfterDownload: deleteAfterDownload === undefined
           ? Boolean(!cfg().quark || cfg().quark.deleteAfterDownload !== false)
           : Boolean(deleteAfterDownload),
@@ -303,6 +368,16 @@ export const createQuarkSync = (ctx) => {
       persist();
       ctx.log('[quark] 删除订阅', id);
       return true;
+    },
+
+    setOrder(id, order) {
+      const sub = subs().find(s => s.id === id);
+      if (!sub) throw new Error('订阅不存在');
+      if (!['natural','latest','smallest','ai'].includes(order)) throw new Error('无效的下载顺序');
+      sub.order = order;
+      persist();
+      ctx.log('[quark] 下载顺序', sub.name, order);
+      return publicSub(sub);
     },
 
     setCleanup(id, enabled) {

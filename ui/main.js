@@ -2718,6 +2718,12 @@ const renderQuarkSubs = (subs) => {
       <div class="quark-sub-head">
         <span class="quark-sub-name">${esc(s.name)} ${badge}</span>
         <div class="quark-sub-actions">
+          <select class="select" style="height:26px;font-size:12px;padding:0 6px" title="下载顺序" onchange="quarkSetOrder('${esc(s.id)}', this.value)">
+            <option value="natural" ${(s.order||'natural')==='natural'?'selected':''}>正序</option>
+            <option value="latest" ${s.order==='latest'?'selected':''}>最新优先</option>
+            <option value="smallest" ${s.order==='smallest'?'selected':''}>小文件优先</option>
+            <option value="ai" ${s.order==='ai'?'selected':''}>AI 排序</option>
+          </select>
           <button class="btn btn-xs btn-ghost" onclick="quarkToggleCleanup('${esc(s.id)}')">云盘清理: ${s.deleteAfterDownload === false ? '关' : '开'}</button>
           <button class="btn btn-xs btn-ghost" onclick="quarkCheckSub('${esc(s.id)}', true)">同步</button>
           <button class="btn btn-xs btn-ghost" onclick="deleteQuarkSub('${esc(s.id)}')">删除</button>
@@ -2844,6 +2850,7 @@ const addQuarkSub = async () => {
       savePath: ($('quarkSavePath').value || '').trim(),
       localDir: ($('quarkLocalDir').value || '').trim(),
       deleteAfterDownload: $('quarkDeleteAfter') ? $('quarkDeleteAfter').checked : true,
+      order: $('quarkOrder') ? $('quarkOrder').value : 'natural',
     }, 60000);
     $('quarkShareUrl').value = '';
     $('quarkSubName').value = '';
@@ -2902,6 +2909,15 @@ const quarkToggleCleanup = async (id) => {
   } catch (e) { toast(e.message, 'error'); }
 };
 window.quarkToggleCleanup = quarkToggleCleanup;
+
+const quarkSetOrder = async (id, order) => {
+  try {
+    await API.post(`/api/quark/subscriptions/${encodeURIComponent(id)}/order`, { order });
+    toast('下载顺序已更新', 'success', 1800);
+    await loadQuarkStatus();
+  } catch (e) { toast(e.message, 'error'); }
+};
+window.quarkSetOrder = quarkSetOrder;
 
 // ── 应用更新 (GitHub) ──
 let _appUpdateInfo = null;

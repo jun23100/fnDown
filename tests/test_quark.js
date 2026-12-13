@@ -87,3 +87,29 @@ test('容量分批: 无可用空间时全部跳过', () => {
   const { picked } = selectFilesByCapacity([{ size: 100 }], cap);
   assert.equal(picked.length, 0);
 });
+
+import { parseEpisodeInfo, sortQuarkFiles } from '../ui/quark/quark-sync.js';
+
+test('parseEpisodeInfo 支持 SxxExx/第x集/[x]', () => {
+  assert.deepEqual(parseEpisodeInfo('Ling.Cage.S02E10.2160p.mp4'), { season: 2, episode: 10 });
+  assert.equal(parseEpisodeInfo('某剧 第3集.mp4').episode, 3);
+  assert.equal(parseEpisodeInfo('动画 [05] 1080p.mkv').episode, 5);
+  assert.equal(parseEpisodeInfo('EP07.mp4').episode, 7);
+});
+
+test('sortQuarkFiles 自然序: 集数按数值排序', () => {
+  const files = [
+    { name: 'S02E10.mp4', size: 10 },
+    { name: 'S02E2.mp4', size: 20 },
+    { name: 'S01E1.mp4', size: 30 },
+    { name: 'S02E1.mp4', size: 40 },
+  ];
+  const sorted = sortQuarkFiles(files, 'natural').map(f => f.name);
+  assert.deepEqual(sorted, ['S01E1.mp4', 'S02E1.mp4', 'S02E2.mp4', 'S02E10.mp4']);
+});
+
+test('sortQuarkFiles 最新优先与小文件优先', () => {
+  const files = [{ name: 'S02E01.mp4', size: 100 }, { name: 'S02E02.mp4', size: 50 }, { name: 'S02E03.mp4', size: 80 }];
+  assert.deepEqual(sortQuarkFiles(files, 'latest').map(f => f.name), ['S02E03.mp4', 'S02E02.mp4', 'S02E01.mp4']);
+  assert.deepEqual(sortQuarkFiles(files, 'smallest').map(f => f.name), ['S02E02.mp4', 'S02E03.mp4', 'S02E01.mp4']);
+});

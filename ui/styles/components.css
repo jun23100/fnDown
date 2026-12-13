@@ -781,7 +781,7 @@ html[data-theme='light'] .toast.info {
   gap: 12px;
   padding: 10px 16px;
   margin: 0 auto 16px;
-  max-width: 960px;
+  max-width: 1600px;
   width: calc(100% - 48px);
   background: var(--bg-glass);
   border: 1px solid var(--accent-border);

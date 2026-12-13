@@ -165,7 +165,7 @@
   grid-template-columns: repeat(2, 1fr);
   gap: 10px;
   padding: 12px 16px 0;
-  max-width: 960px;
+  max-width: 1600px;
   width: 100%;
   margin: 0 auto;
 }
@@ -264,7 +264,7 @@
 .main {
   flex: 1;
   padding: 24px;
-  max-width: 960px;
+  max-width: 1600px;
   width: 100%;
   margin: 0 auto;
   padding-bottom: 56px; /* space for status-bar */
@@ -281,7 +281,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   margin: 20px auto 16px;
-  max-width: 960px;
+  max-width: 1600px;
   width: calc(100% - 48px);
   box-shadow: var(--shadow-xs);
 }
