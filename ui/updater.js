@@ -73,7 +73,10 @@ export const applyUpdate = async ({ appDir, currentVersion, log = () => {} }) =>
 
     log('[update] extracting');
     await runTar(['-xzf', tgz, '-C', tmp]);
-    const rootName = fs.readdirSync(tmp).find(n => n.startsWith('fndown-') && fs.statSync(path.join(tmp, n)).isDirectory());
+    const dirs = fs.readdirSync(tmp).filter(n => {
+      try { return fs.statSync(path.join(tmp, n)).isDirectory(); } catch (e) { return false; }
+    });
+    const rootName = dirs.find(n => fs.existsSync(path.join(tmp, n, 'package.json')) && fs.existsSync(path.join(tmp, n, 'ui')));
     if (!rootName) throw new Error('更新包结构异常');
 
     const srcPkgPath = path.join(tmp, rootName, 'package.json');
