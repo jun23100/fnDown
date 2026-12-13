@@ -927,7 +927,7 @@ const renderTasks = () => {
       const oldT = _renderedMap.get(id);
       const newT = filtered.find(t => t.id === id);
       // status 切换 / filename 切换 = 结构性 (badge + actions 按钮组完全变)
-      if (oldT.status !== newT.status || oldT.filename !== newT.filename) {
+      if (oldT.status !== newT.status || oldT.filename !== newT.filename || oldT.linkMode !== newT.linkMode) {
         structuralChange = true;
         break;
       }
@@ -1083,6 +1083,7 @@ const renderTask = (t) => {
           <div class="task-title-row">
             <div class="task-title">${esc(t.title || title)}</div>
             ${statusBadge}
+            ${t.linkMode ? `<span class="quark-badge" title="下载链路">${esc(t.linkMode)}</span>` : ''}
             ${cookieBadge}
           </div>
           <div class="task-url-sub" title="${esc(t.url)}">${esc(t.url)}</div>

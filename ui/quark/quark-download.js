@@ -151,7 +151,8 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
     ];
     const base = [
       '-' + 'x' + connections, '-' + 's' + connections, '-k1M',
-      '--file-allocation=none', '--max-tries=5', '--retry-wait=3', '-c',
+      '--file-allocation=none', '--max-tries=5', '--retry-wait=2', '-c',
+      '--timeout=20', '--connect-timeout=10', '--http-accept-gzip=false',
       '--console-log-level=warn', '--summary-interval=1', '--allow-overwrite=true',
       ...(allowSlow ? [] : ['--lowest-speed-limit=1M']),
       '-d', dir, '-o', partName, ...hdrs, url,
@@ -227,23 +228,12 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
       } catch (e) { return reject(new Error('下载完成但未找到文件')); }
       resolve(partPath);
     };
-    let retried = false;
-    const attach = (p) => {
-      p.on('error', (e) => finish(e));
-      p.on('close', (code) => {
-        if (signal && signal.aborted) return finish(abortError());
-        if (code === 0) return finish(null);
-        if (!retried) {
-          retried = true;
-          // 部分直链拒绝多线程 Range: 保留 .part 断点, 单线程续传
-          try { fs.unlinkSync(path.join(dir, partName) + '.aria2'); } catch (e) {}
-          proc = spawnOne(['-x1', '-s1', '-k1M', '--file-allocation=none', '--max-tries=5', '--retry-wait=3', '-c', '--console-log-level=warn', '--summary-interval=1', '--allow-overwrite=true', '-d', dir, '-o', partName, ...hdrs, url]);
-          return attach(proc);
-        }
-        finish(new Error('aria2c 下载失败, exit ' + code));
-      });
-    };
-    attach(proc);
+    proc.on('error', (e) => finish(e));
+    proc.on('close', (code) => {
+      if (signal && signal.aborted) return finish(abortError());
+      if (code === 0) return finish(null);
+      finish(new Error('aria2c 下载失败, exit ' + code));
+    });
   });
 
 const runNodeStream = async ({ url, cookie, dlCookie, dir, partName, expectedSize, signal, onProgress }) => {
@@ -317,7 +307,7 @@ export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connect
   let partPath;
   try {
     if (mode === 'chunked') {
-      partPath = await runChunkedFetch({ client, fid, url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
+      partPath = await runChunkedFetch({ client, fid, url, cookie: client.cookie, dlCookie, dir, partName: partName + '.chunked', expectedSize, signal, onProgress });
     } else if (aria2cPath && fs.existsSync(aria2cPath)) {
       partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress, allowSlow });
     } else {
