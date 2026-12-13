@@ -152,7 +152,7 @@
     <p class="mb-0">
       <span class="footer-icon">💻</span> fnDown <span id="headerVersion">v0.6.3</span> ·
       <span class="footer-icon">❤️</span> <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener" class="footer-link">yt-dlp</a> ·
-      © <span id="copyright-year"></span> <a href="https://gitee.com/wyf1015/FnDepot" target="_blank" rel="noopener" class="footer-link">一零一二</a>
+      © <span id="copyright-year"></span> fnDown
       <span class="kbd-hint" title="快捷键: N 新建 · S 搜索 · R 刷新 · 1-4 筛选 · ? 帮助" onclick="showShortcutsHelp()">⌨ 快捷键</span>
     </p>
   </div>
@@ -725,8 +725,8 @@
               </div>
               <div class="form-group form-group-half">
                 <label class="form-label">&nbsp;</label>
-                <label class="form-label form-label-inline"><input type="checkbox" id="setAiEnabled"> 启用 AI 视频总结</label>
-                <div class="form-hint">开启后在任务详情可点 🧠 AI 总结 按钮</div>
+                <label class="form-label form-label-inline"><input type="checkbox" id="setAiEnabled"> 启用 AI 能力</label>
+                <div class="form-hint">用于盘搜结果 AI 解析与下载顺序智能排序</div>
               </div>
             </div>
             <div class="form-row">
@@ -885,49 +885,6 @@
   </div>
 </div>
 
-<!-- Sponsor Modal -->
-<div id="sponsorModal" class="modal-overlay sponsor-modal" onclick="if(event.target===this)hideModal('sponsorModal')">
-  <div class="modal" onclick="event.stopPropagation()">
-    <div class="modal-header">
-      <h2 class="modal-title">❤️ 感谢您的支持</h2>
-      <button class="btn-icon" onclick="hideModal('sponsorModal')">✕</button>
-    </div>
-    <div class="modal-body">
-      <p class="sponsor-subtitle">您的赞助是我持续开发的最大动力</p>
-      <div class="sponsor-qr-row">
-        <div class="sponsor-qr-item">
-          <p>支付宝</p>
-          <img src="images/sponsor_alipay.png" alt="支付宝赞助" onclick="showImgFull(this)">
-        </div>
-        <div class="sponsor-qr-item">
-          <p class="wx">微信</p>
-          <img class="wx" src="images/sponsor_wechat.png" alt="微信赞助" onclick="showImgFull(this)">
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Contact Modal (联系作者) -->
-<div id="contactModal" class="modal-overlay" onclick="if(event.target===this)hideModal('contactModal')">
-  <div class="modal" onclick="event.stopPropagation()" style="max-width:360px">
-    <div class="modal-header">
-      <h2 class="modal-title">✉️ 联系作者</h2>
-      <button class="btn-icon" onclick="hideModal('contactModal')">✕</button>
-    </div>
-    <div class="modal-body">
-      <p class="sponsor-subtitle">加入 QQ 群，反馈问题 / 提需求 / 交流使用</p>
-      <div style="text-align:center;padding:16px 0">
-        <div style="font-size:1.3rem;font-weight:700;color:var(--accent);letter-spacing:2px;padding:12px;background:var(--bg-input);border-radius:var(--radius-md);cursor:pointer;user-select:all" id="qqNumber">745565752</div>
-        <div class="form-hint" style="margin-top:8px">QQ 群号（长按/点击可复制）</div>
-      </div>
-      <div style="text-align:center;margin-top:8px">
-        <button class="btn btn-primary" onclick="copyQQNumber()">📋 复制群号</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 <!-- Subscription Modal -->
 <div class="modal-overlay" id="subModal" onclick="if(event.target===this)hideModal('subModal')">
   <div class="modal modal-lg">
@@ -1054,37 +1011,8 @@
       <a class="btn btn-secondary" id="tdPlayBtn" href="#" style="display:none" target="_blank" rel="noopener noreferrer">▶ 播放</a>
       <button class="btn btn-ghost" id="tdCopyCmdBtn">📋 复制命令</button>
       <button class="btn btn-ghost" id="tdSubtitleBtn">📝 字幕</button>
-      <button class="btn btn-primary" id="tdAISummaryBtn">🧠 AI 总结</button>
       <button class="btn btn-ghost" id="tdCloseBtn">关闭</button>
       <button class="btn btn-danger" id="tdDeleteBtn">🗑 删除</button>
-    </div>
-  </div>
-</div>
-
-<!-- AI 总结 Modal (v0.6.0 借鉴 uvd) -->
-<div class="modal-overlay" id="aiSummaryModal" onclick="if(event.target===this)hideModal('aiSummaryModal')">
-  <div class="modal modal-lg">
-    <div class="modal-header">
-      <span class="modal-title">🧠 AI 视频总结 — <span id="aiSummaryTitle">加载中…</span></span>
-      <button class="modal-close" onclick="hideModal('aiSummaryModal')" aria-label="关闭">×</button>
-    </div>
-    <div class="modal-body">
-      <div id="aiProgressBox" style="padding:30px;text-align:center">
-        <div class="loading-spinner" style="display:inline-block;width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite"></div>
-        <div id="aiProgressLabel" style="margin-top:12px;color:var(--text-muted)">准备中...</div>
-      </div>
-      <div id="aiResultBox" style="display:none">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-          <div class="tabs" id="aiTabs" role="tablist" style="flex:1">
-            <button class="tab active" data-aitab="summary" role="tab">智能总结</button>
-            <button class="tab" data-aitab="outline" role="tab">章节大纲</button>
-            <button class="tab" data-aitab="keypoints" role="tab">核心要点</button>
-            <button class="tab" data-aitab="mindmap" role="tab">思维导图</button>
-          </div>
-          <button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="copyAIMarkdown()">📋 复制 Markdown</button>
-        </div>
-        <div id="aiResultContent" style="padding:8px;line-height:1.6;max-height:55vh;overflow-y:auto"></div>
-      </div>
     </div>
   </div>
 </div>

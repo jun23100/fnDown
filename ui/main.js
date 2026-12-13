@@ -3244,26 +3244,7 @@ function showImgFull(img) {
 }
 window.showImgFull = showImgFull;
 
-// ── Contact Modal (联系作者) ────────────────────────────────
-const showContactModal = () => {
-  showModal('contactModal');
-};
-window.showContactModal = showContactModal;
 
-const copyQQNumber = () => {
-  const qq = '745565752';
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(qq).then(() => {
-        toast('群号已复制: ' + qq, 'success');
-      }).catch(() => fallbackCopyQQ(qq));
-    } else {
-      fallbackCopyQQ(qq);
-    }
-  } catch (e) {
-    fallbackCopyQQ(qq);
-  }
-};
 const fallbackCopyQQ = (qq) => {
   try {
     const ta = document.createElement('textarea');
@@ -3279,7 +3260,6 @@ const fallbackCopyQQ = (qq) => {
     toast('请手动复制群号: ' + qq, 'info');
   }
 };
-window.copyQQNumber = copyQQNumber;
 window.fallbackCopyQQ = fallbackCopyQQ;
 
 // ── Task Detail Modal ──────────────────────────────────────────────
@@ -3387,8 +3367,6 @@ function showTaskDetail(id) {
   // 直接绑详情弹窗按钮, 避免 rewireInlineOnclick 把变量名当字符串
   const _copyBtn = $('tdCopyCmdBtn');
   if (_copyBtn) _copyBtn.onclick = (e) => { e.preventDefault(); copyYtDlpCmd(id); return false; };
-  const _aiBtn = $('tdAISummaryBtn');
-  if (_aiBtn) _aiBtn.onclick = (e) => { e.preventDefault(); startAISummaryUI(id); return false; };
   const _subtitleBtn = $('tdSubtitleBtn');
   if (_subtitleBtn) _subtitleBtn.onclick = (e) => { e.preventDefault(); viewTaskSubtitle(id); return false; };
   const _closeBtn = $('tdCloseBtn');
@@ -3548,56 +3526,6 @@ const _aiSwitchTab = (tab) => {
   content.innerHTML = tab === 'mindmap' ? _renderMindMap(raw) : _renderMarkdown(raw);
 };
 
-const startAISummaryUI = async (taskId) => {
-  const t = (typeof tasks !== 'undefined' ? tasks : []).find(x => x.id === taskId);
-  if (!t) { toast('任务不存在', 'error'); return; }
-  if (!t.url) { toast('任务无 URL', 'error'); return; }
-  // 重置 modal 状态
-  _aiCurrentTask.taskId = '';
-  _aiCurrentTask.result = null;
-  if ($('aiSummaryTitle')) $('aiSummaryTitle').textContent = t.title || t.url;
-  if ($('aiProgressBox')) $('aiProgressBox').style.display = '';
-  if ($('aiResultBox')) $('aiResultBox').style.display = 'none';
-  if ($('aiProgressLabel')) $('aiProgressLabel').textContent = '启动中...';
-  showModal('aiSummaryModal');
-  // tab 切换监听 (一次性绑定, 已绑过就不重复)
-  if (!window._aiTabsBound) {
-    document.querySelectorAll('#aiTabs .tab').forEach(t => {
-      t.addEventListener('click', () => _aiSwitchTab(t.dataset.aitab));
-    });
-    window._aiTabsBound = true;
-  }
-  try {
-    const r = await API.post('/api/ai/summarize', { url: t.url });
-    if (r.error) {
-      if ($('aiProgressLabel')) $('aiProgressLabel').textContent = '❌ ' + r.error;
-      return;
-    }
-    _aiCurrentTask.taskId = r.task_id;
-    // 轮询进度
-    const poll = setInterval(async () => {
-      try {
-        const p = await API.get('/api/ai/progress/' + r.task_id);
-        if ($('aiProgressLabel')) $('aiProgressLabel').textContent = p.progress || '处理中...';
-        if (p.status === 'completed') {
-          clearInterval(poll);
-          const res = await API.get('/api/ai/result/' + r.task_id);
-          _aiCurrentTask.result = res.result;
-          if ($('aiSummaryTitle')) $('aiSummaryTitle').textContent = res.video_title || t.title || t.url;
-          if ($('aiProgressBox')) $('aiProgressBox').style.display = 'none';
-          if ($('aiResultBox')) $('aiResultBox').style.display = '';
-          _aiSwitchTab('summary');
-        } else if (p.status === 'error') {
-          clearInterval(poll);
-          if ($('aiProgressLabel')) $('aiProgressLabel').textContent = '❌ ' + (p.error || '总结失败');
-        }
-      } catch (e) { /* ignore */ }
-    }, 1500);
-  } catch (e) {
-    if ($('aiProgressLabel')) $('aiProgressLabel').textContent = '❌ ' + e.message;
-  }
-};
-window.startAISummaryUI = startAISummaryUI;
 
 // v0.6.0: 复制 AI 总结为 Markdown (借鉴 uvd 导出但简化, 0 依赖)
 const copyAIMarkdown = async () => {
