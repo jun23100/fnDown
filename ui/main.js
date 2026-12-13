@@ -927,7 +927,7 @@ const renderTasks = () => {
       const oldT = _renderedMap.get(id);
       const newT = filtered.find(t => t.id === id);
       // status 切换 / filename 切换 = 结构性 (badge + actions 按钮组完全变)
-      if (oldT.status !== newT.status || oldT.filename !== newT.filename || oldT.linkMode !== newT.linkMode) {
+      if (oldT.status !== newT.status || oldT.filename !== newT.filename) {
         structuralChange = true;
         break;
       }
@@ -993,6 +993,8 @@ const renderTasks = () => {
         const total = t.totalBytes ? formatBytes(t.totalBytes) : '?';
         downloadedEl.textContent = `${formatBytes(t.downloadedBytes)} / ${total}`;
       }
+      const modeEl = el.querySelector('.quark-badge');
+      if (modeEl && t.linkMode) modeEl.textContent = t.linkMode;
       // 更新 _renderedMap
       _renderedMap.set(t.id, t);
     }
