@@ -38,12 +38,12 @@ import { fileURLToPath } from 'node:url';
 import { applyLine as _applyProgressLine, newTask as _newProgressTask } from './util/progress-aggregator.js';
 import { QuarkClient } from './quark/quark-api.js';
 import { QrLoginManager } from './quark/qr-login.js';
-import { createQuarkSync } from './quark/quark-sync.js';
+import { createQuarkSync, parseEpisodeInfo } from './quark/quark-sync.js';
 import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, applyTarball as applyAppTarball, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.55';
+const VERSION = '0.8.56';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1502,11 +1502,25 @@ const startTask = (id) => {
 const scheduleNext = () => {
   const running = Array.from(tasks.values()).filter(t => t.status === 'downloading').length;
   if (running >= config.concurrentDownloads) return;
-  const pending = Array.from(tasks.values()).find(t => t.status === 'pending');
-  if (pending) {
-    LOG('[sched] start pending ' + pending.id);
-    startTask(pending.id);
+  const pendings = Array.from(tasks.values()).filter(t => t.status === 'pending');
+  if (!pendings.length) return;
+  let pending = pendings[0];
+  // 同一追剧订阅的排队任务按季/集正序调度, 其他任务保持先到先下
+  const subId = pendings[0].options && pendings[0].options.kind === 'quark' ? pendings[0].options.quarkSubId : null;
+  if (subId && pendings.length > 1 && pendings.every(t => t.options && t.options.kind === 'quark' && t.options.quarkSubId === subId)) {
+    const keyOf = (t) => {
+      const info = parseEpisodeInfo(t.options.quarkRelPath || t.options.quarkName || t.filename || '');
+      return [info.season === null ? 0 : info.season, info.episode === null ? Number.MAX_SAFE_INTEGER : info.episode];
+    };
+    pending = pendings.slice().sort((a, b) => {
+      const [sa, ea] = keyOf(a), [sb, eb] = keyOf(b);
+      if (sa !== sb) return sa - sb;
+      if (ea !== eb) return ea - eb;
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    })[0];
   }
+  LOG('[sched] start pending ' + pending.id);
+  startTask(pending.id);
 };
 
 const retryTask = (id) => {

@@ -314,7 +314,8 @@ export const createQuarkSync = (ctx) => {
       // 只处理属于本分享的文件 (按 名称归一化+大小 匹配), 防止误下载/误删暂存目录里的其他来源文件
       const shareKeys = new Set(Object.values(sub.seenShare || {})
         .map(v => normalizeDedupeName(v.name) + '|' + v.size));
-      let created = 0;
+      // 先筛选, 再按订阅设定顺序排序, 最后按序创建任务 (否则云盘列表顺序决定下载顺序)
+      const candidates = [];
       for (const v of accountVideos) {
         const relPath = String(v.relPath || v.name);
         const key = relPath + '|' + v.size;
@@ -329,6 +330,31 @@ export const createQuarkSync = (ctx) => {
             continue;
           }
         } catch (e) { /* 继续建任务 */ }
+        candidates.push({ v, relPath, key, localFile });
+      }
+      const wrapped = candidates.map((c, i) => ({
+        name: path.posix.basename(c.relPath), relPath: c.relPath, size: c.v.size, _idx: i, _c: c,
+      }));
+      let ordered = wrapped;
+      if (mode === 'ai') {
+        const rank = new Map();
+        orderedFiles.forEach((f, i) => {
+          const rp = String(f.relPath || f.name);
+          rank.set(normalizeDedupeName(path.posix.basename(rp)) + '|' + f.size, i);
+        });
+        ordered = wrapped.slice().sort((a, b) => {
+          const ka = normalizeDedupeName(path.posix.basename(a.relPath)) + '|' + a.size;
+          const kb = normalizeDedupeName(path.posix.basename(b.relPath)) + '|' + b.size;
+          const ra = rank.has(ka) ? rank.get(ka) : 1e9;
+          const rb = rank.has(kb) ? rank.get(kb) : 1e9;
+          return ra !== rb ? ra - rb : a._idx - b._idx;
+        });
+      } else {
+        ordered = sortQuarkFiles(wrapped, mode);
+      }
+      let created = 0;
+      for (const w of ordered) {
+        const { v, relPath, key } = w._c;
         try {
           const task = ctx.createQuarkTask({ sub, file: { ...v, relPath }, localRoot });
           sub.ledger[key] = { taskId: task.id, at: Date.now() };
