@@ -350,16 +350,39 @@
       <button class="btn-icon" onclick="hideModal('searchModal')">✕</button>
     </div>
     <div class="modal-body">
-      <div class="form-group">
-        <div class="input-group">
-          <label for="searchQuery" class="sr-only">搜索关键词</label>
-          <input class="input" id="searchQuery" placeholder="输入关键词搜索 YouTube / B站 等..." onkeydown="if(event.key==='Enter')doSearch()">
-          <button class="btn btn-primary" onclick="doSearch()">🔍 搜索</button>
-        </div>
-        <div class="form-hint">搜索 B 站视频与番剧；YouTube 需代理。也可直接粘贴视频/季链接。</div>
+      <div class="tabs" style="margin-bottom:12px">
+        <button class="tab active" id="searchSrcBili" onclick="setSearchSource('bili')">B站</button>
+        <button class="tab" id="searchSrcPan" onclick="setSearchSource('pan')">盘搜 (mipan.so)</button>
       </div>
-      <div id="searchResults" class="search-results" style="max-height:55vh;overflow-y:auto">
-        <div class="info-preview" style="padding:24px;text-align:center;color:var(--text-dim)">输入关键词后点击搜索</div>
+      <div id="biliSearchBox">
+        <div class="form-group">
+          <div class="input-group">
+            <label for="searchQuery" class="sr-only">搜索关键词</label>
+            <input class="input" id="searchQuery" placeholder="输入关键词搜索 B站 视频/番剧..." onkeydown="if(event.key==='Enter')doSearch()">
+            <button class="btn btn-primary" onclick="doSearch()">🔍 搜索</button>
+          </div>
+          <div class="form-hint">搜索 B 站视频与番剧；YouTube 需代理。也可直接粘贴视频/季链接。</div>
+        </div>
+        <div id="searchResults" class="search-results" style="max-height:55vh;overflow-y:auto">
+          <div class="info-preview" style="padding:24px;text-align:center;color:var(--text-dim)">输入关键词后点击搜索</div>
+        </div>
+      </div>
+      <div id="panSearchBox" style="display:none">
+        <div class="form-group">
+          <div class="input-group">
+            <input class="input" id="panQuery" placeholder="关键词，例如：凡人修仙传" onkeydown="if(event.key==='Enter')openPanSearch()">
+            <button class="btn btn-primary" onclick="openPanSearch()">🌐 打开 mipan.so 搜索</button>
+          </div>
+          <div class="form-hint">在打开的网站里找到夸克资源；把结果文本或分享链接粘贴到下面，AI 会自动识别并转为可添加的订阅。</div>
+        </div>
+        <div class="form-group">
+          <textarea class="input" id="panPaste" rows="5" placeholder="粘贴 mipan.so 结果文本，或直接粘贴夸克分享链接，例如 https://pan.quark.cn/s/xxxx?pwd=1234"></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button class="btn btn-primary" onclick="parsePanText()">🤖 AI 解析</button>
+            <button class="btn btn-ghost" onclick="document.getElementById('panPaste').value=''">清空</button>
+          </div>
+        </div>
+        <div id="panResults" class="search-results" style="max-height:45vh;overflow-y:auto"></div>
       </div>
     </div>
     <div class="modal-footer">

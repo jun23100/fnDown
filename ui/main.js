@@ -507,9 +507,69 @@ document.addEventListener('DOMContentLoaded', () => {
 const showSearchModal = () => {
   $('searchQuery').value = '';
   $('searchResults').innerHTML = '<div class="info-preview" style="padding:24px;text-align:center;color:var(--text-dim)">输入关键词后点击搜索</div>';
+  if ($('panQuery')) $('panQuery').value = '';
+  if ($('panPaste')) $('panPaste').value = '';
+  if ($('panResults')) $('panResults').innerHTML = '';
+  setSearchSource('bili');
   showModal('searchModal');
   setTimeout(() => $('searchQuery').focus(), 100);
 };
+
+const setSearchSource = (src) => {
+  const bili = src === 'bili';
+  $('searchSrcBili')?.classList.toggle('active', bili);
+  $('searchSrcPan')?.classList.toggle('active', !bili);
+  if ($('biliSearchBox')) $('biliSearchBox').style.display = bili ? '' : 'none';
+  if ($('panSearchBox')) $('panSearchBox').style.display = bili ? 'none' : '';
+  if (!bili) setTimeout(() => $('panQuery')?.focus(), 100);
+};
+window.setSearchSource = setSearchSource;
+
+const openPanSearch = () => {
+  const q = ($('panQuery')?.value || '').trim();
+  const url = 'https://www.mipan.so/' + (q ? '?q=' + encodeURIComponent(q) : '');
+  let ok = false;
+  try { const w = window.open(url, '_blank', 'noopener'); ok = !!w; } catch (e) { ok = false; }
+  toast(ok ? '已在新标签打开 mipan.so，找到资源后把文本粘贴回来' : '请在浏览器手动打开 mipan.so 搜索：' + url, 'info', 5000);
+};
+window.openPanSearch = openPanSearch;
+
+const addPanSubscription = async (url, title) => {
+  try {
+    const r = await API.post('/api/quark/subscriptions', { shareUrl: url, name: title, autoStart: true }, 60000);
+    toast('订阅已添加，开始同步', 'success');
+    try { await API.post(`/api/quark/subscriptions/${encodeURIComponent(r.subscription.id)}/check`, {}); } catch (e) { /* 忽略 */ }
+    hideModal('searchModal');
+    setTimeout(() => { if (typeof openQuarkModal === 'function') openQuarkModal(); }, 300);
+  } catch (e) { toast('添加失败: ' + e.message, 'error', 5000); }
+};
+window.addPanSubscription = addPanSubscription;
+
+const parsePanText = async () => {
+  const text = ($('panPaste')?.value || '').trim();
+  if (!text) { toast('请粘贴搜索结果文本或分享链接', 'warn'); return; }
+  const box = $('panResults');
+  box.innerHTML = '<div class="info-preview" style="padding:18px;text-align:center">🤖 AI 解析中…</div>';
+  try {
+    const r = await API.post('/api/search/parse-share-text', { text }, 60000);
+    const list = r.results || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="info-preview" style="padding:18px;text-align:center;color:var(--text-dim)">未识别到夸克分享链接</div>';
+      return;
+    }
+    box.innerHTML = `<div class="form-hint" style="margin:8px 0">识别到 ${list.length} 个夸克分享</div>` +
+      list.map(it => `<div class="search-result-card" style="display:flex;gap:10px;align-items:center;padding:8px;border-radius:var(--radius-sm);margin-bottom:6px;background:var(--bg-card)">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:500;line-height:1.3">${esc(it.title)}</div>
+          <div style="font-size:12px;color:var(--text-dim);word-break:break-all">${esc(it.url)}</div>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="addPanSubscription('${esc(it.url)}','${esc(it.title)}')">➕ 添加追剧</button>
+      </div>`).join('');
+  } catch (e) {
+    box.innerHTML = `<div class="info-preview" style="padding:18px;text-align:center;color:var(--color-danger)">解析失败: ${esc(e.message)}</div>`;
+  }
+};
+window.parsePanText = parsePanText;
 window.showSearchModal = showSearchModal;
 
 const doSearch = async () => {

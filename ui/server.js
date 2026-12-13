@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.29';
+const VERSION = '0.8.30';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1773,6 +1773,28 @@ async function aiSortQuarkFiles(files) {
   const arr = JSON.parse(m[0]);
   return Array.isArray(arr) ? arr : null;
 }
+
+// AI 从搜索结果文本中提取夸克分享 (失败由调用方回退正则)
+async function aiParseShareText(text) {
+  const cfg = _resolveAIConfig();
+  if (!cfg.apiKey || !cfg.baseUrl) return null;
+  const prompt = `从下面的网页文本中提取所有夸克网盘分享链接（pan.quark.cn/s/...），并为每个链接给出资源标题。\n`
+    + `只输出 JSON 数组，元素形如 {"title":"资源标题","url":"分享链接"}，不要解释，不要编造不存在的链接。\n\n${text.slice(0, 12000)}`;
+  const res = await fetch(cfg.baseUrl.replace(/\+$/, '') + '/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+    body: JSON.stringify({ model: cfg.model, temperature: 0.1, max_tokens: 1200, messages: [{ role: 'user', content: prompt }] }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) throw new Error('AI HTTP ' + res.status);
+  const j = await res.json();
+  const out = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+  const m = String(out).match(/\[[\s\S]*?]/);
+  if (!m) return null;
+  const arr = JSON.parse(m[0]);
+  return Array.isArray(arr) ? arr : null;
+}
+
 const quarkSync = createQuarkSync({
   getConfig: () => config,
   saveConfig: () => saveConfig(),
@@ -3243,7 +3265,35 @@ const startAISummary = async (url) => {
       }
     }
     // ── 下载历史 API ──
-    else if (pathname === '/api/history' && req.method === 'GET') {
+    
+    else if (pathname === '/api/search/parse-share-text' && req.method === 'POST') {
+      const body = await parseBody(req);
+      const text = String(body.text || '').slice(0, 20000);
+      if (!text.trim()) return sendJSON(res, 400, { error: 'text is required' });
+      const linkRe = /https?:\/\/pan\.quark\.cn\/s\/[A-Za-z0-9]+(?:(?:\?|&)pwd=[A-Za-z0-9]+)?/g;
+      const found = [];
+      const seen = new Set();
+      for (const m of text.match(linkRe) || []) {
+        const url = m.replace(/&amp;/g, '&');
+        if (seen.has(url)) continue;
+        seen.add(url);
+        const line = text.split(/\r?\n/).find(l => l.includes(m)) || '';
+        let title = line.replace(m, '').replace(/https?:\/\/\S+/g, '').replace(/^[\s\d.、)】\-]+/, '').trim();
+        if (!title || title.length < 2) title = '夸克资源 ' + (found.length + 1);
+        found.push({ title: title.slice(0, 120), url });
+      }
+      let results = found;
+      try {
+        const ai = await aiParseShareText(text);
+        if (Array.isArray(ai)) {
+          const aiList = ai.filter(x => x && typeof x.url === 'string' && /pan\.quark\.cn\/s\/\w+/.test(x.url))
+            .map((x, i) => ({ title: String(x.title || ('夸克资源 ' + (i + 1))).slice(0, 120), url: x.url.trim() }));
+          if (aiList.length > 0) results = aiList;
+        }
+      } catch (e) { LOG('[search] AI parse failed:', e.message); }
+      sendJSON(res, 200, { results });
+    }
+else if (pathname === '/api/history' && req.method === 'GET') {
       const u = new URL(req.url, 'http://localhost');
       const limit = parseInt(u.searchParams.get('limit')) || 50;
       const search = (u.searchParams.get('search') || '').trim().toLowerCase();
