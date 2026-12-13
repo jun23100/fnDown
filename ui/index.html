@@ -354,7 +354,7 @@
     <div class="modal-body">
       <div class="tabs" style="margin-bottom:12px">
         <button class="tab active" id="searchSrcBili" onclick="setSearchSource('bili')">B站</button>
-        <button class="tab" id="searchSrcPan" onclick="setSearchSource('pan')">盘搜 (mipan.so)</button>
+        <button class="tab" id="searchSrcPan" onclick="setSearchSource('pan')">盘搜</button>
       </div>
       <div id="biliSearchBox">
         <div class="form-group">
@@ -373,12 +373,19 @@
         <div class="form-group">
           <div class="input-group">
             <input class="input" id="panQuery" placeholder="关键词，例如：凡人修仙传" onkeydown="if(event.key==='Enter')openPanSearch()">
-            <button class="btn btn-primary" onclick="openPanSearch()">🌐 打开 mipan.so 搜索</button>
+            <button class="btn btn-primary" onclick="openPanSearch()">🔍 站内搜索</button>
           </div>
-          <div class="form-hint">在打开的网站里找到夸克资源；把结果文本或分享链接粘贴到下面，AI 会自动识别并转为可添加的订阅。</div>
+          <div class="form-hint">在下方直接浏览 mipan 搜索结果，找到夸克资源后复制链接或文本粘贴解析；如内嵌页加载失败，可点“新窗口打开”。</div>
+        </div>
+        <div id="panFrameWrap" style="display:none;margin-bottom:12px">
+          <div class="form-hint" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <span>mipan 搜索页</span>
+            <a id="panOpenExternal" href="https://www.mipan.so/" target="_blank" rel="noopener" style="color:var(--accent)">新窗口打开 ↗</a>
+          </div>
+          <iframe id="panFrame" title="mipan 搜索" src="about:blank" style="width:100%;height:52vh;max-height:560px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff"></iframe>
         </div>
         <div class="form-group">
-          <textarea class="input" id="panPaste" rows="5" placeholder="粘贴 mipan.so 结果文本，或直接粘贴夸克分享链接，例如 https://pan.quark.cn/s/xxxx?pwd=1234"></textarea>
+          <textarea class="input" id="panPaste" rows="4" placeholder="粘贴 mipan 结果文本，或直接粘贴夸克分享链接，例如 https://pan.quark.cn/s/xxxx?pwd=1234"></textarea>
           <div style="display:flex;gap:8px;margin-top:8px">
             <button class="btn btn-primary" onclick="parsePanText()">🤖 AI 解析</button>
             <button class="btn btn-ghost" onclick="document.getElementById('panPaste').value=''">清空</button>
@@ -463,7 +470,7 @@
             <div class="form-group">
               <label class="form-label">下载路径</label>
               <div class="input-group">
-                <input class="input" id="setDownloadPath" placeholder="/vol2/1000/fndown/">
+                <input class="input" id="setDownloadPath" placeholder="/vol1/1000/影视/">
                 <button type="button" class="btn btn-ghost browse-btn" onclick="openBrowseModal()">📂 浏览</button>
               </div>
               <div class="form-hint">所有视频文件保存到这里。建议放在 /vol&lt;N&gt;/1000/fndown/ 这种大容量目录</div>

@@ -230,6 +230,13 @@ const showModal = (id) => {
 const hideModal = (id) => {
   const el = $(id);
   if (!el) return;
+  // 关闭搜索弹窗时卸载内嵌 mipan 页面, 避免后台持续占用
+  if (id === 'searchModal') {
+    const f = $('panFrame');
+    if (f) { f.src = 'about:blank'; delete f.dataset.loadedUrl; }
+    const w = $('panFrameWrap');
+    if (w) w.style.display = 'none';
+  }
   // 弹窗出场动画 (先动画再移除 class)
   if (typeof animateModalOut === 'function') {
     animateModalOut(id, () => {
@@ -510,6 +517,8 @@ const showSearchModal = () => {
   if ($('panQuery')) $('panQuery').value = '';
   if ($('panPaste')) $('panPaste').value = '';
   if ($('panResults')) $('panResults').innerHTML = '';
+  const _pw = $('panFrameWrap');
+  if (_pw) _pw.style.display = 'none';
   setSearchSource('bili');
   showModal('searchModal');
   setTimeout(() => $('searchQuery').focus(), 100);
@@ -525,12 +534,23 @@ const setSearchSource = (src) => {
 };
 window.setSearchSource = setSearchSource;
 
+let _panQ = '';
 const openPanSearch = () => {
   const q = ($('panQuery')?.value || '').trim();
   const url = 'https://www.mipan.so/' + (q ? '?q=' + encodeURIComponent(q) : '');
-  let ok = false;
-  try { const w = window.open(url, '_blank', 'noopener'); ok = !!w; } catch (e) { ok = false; }
-  toast(ok ? '已在新标签打开 mipan.so，找到资源后把文本粘贴回来' : '请在浏览器手动打开 mipan.so 搜索：' + url, 'info', 5000);
+  _panQ = q;
+  const wrap = $('panFrameWrap');
+  const frame = $('panFrame');
+  const ext = $('panOpenExternal');
+  if (!wrap || !frame) { window.open(url, '_blank', 'noopener'); return; }
+  wrap.style.display = 'block';
+  if (frame.dataset.loadedUrl !== url) {
+    frame.src = url;
+    frame.dataset.loadedUrl = url;
+  }
+  if (ext) ext.href = url;
+  toast(q ? `正在搜索「${q}」` : '正在打开 mipan 搜索', 'info', 1800);
+  try { frame.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { /* 忽略 */ }
 };
 window.openPanSearch = openPanSearch;
 
