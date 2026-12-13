@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.14';
+const VERSION = '0.8.15';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1505,6 +1505,7 @@ const scheduleNext = () => {
 const retryTask = (id) => {
   const task = tasks.get(id);
   if (!task) return false;
+  if (_procs.has(id)) return false;  // 已有下载进程, 防重复启动
   task.status = 'pending';
   task.error = '';
   task.updatedAt = Date.now();
@@ -1643,6 +1644,7 @@ const startQuarkTask = (task) => {
   task.speed = 0;
   task.eta = 0;
   task.filename = path.basename(dest);
+  task._monoBytes = 0;
   task.updatedAt = Date.now();
   saveTasks();
   broadcast('task-updated', task);
@@ -1666,9 +1668,11 @@ const startQuarkTask = (task) => {
           signal: ac.signal,
           onProgress: (p) => {
             if (task.status !== 'downloading') return;
-            task.downloadedBytes = p.downloadedBytes;
-            if (p.totalBytes) task.totalBytes = p.totalBytes;
-            task.progress = p.progress;
+            const bytes = Math.max(task._monoBytes || 0, Number(p.downloadedBytes) || 0);
+            task._monoBytes = bytes;
+            task.downloadedBytes = bytes;
+            if (p.totalBytes) task.totalBytes = Math.max(task.totalBytes || 0, p.totalBytes);
+            task.progress = task.totalBytes ? Math.min(99, Math.floor(bytes * 100 / task.totalBytes)) : (Number(p.progress) || 0);
             task.speed = p.speed;
             task.eta = p.eta;
             task.updatedAt = Date.now();

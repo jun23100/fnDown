@@ -119,10 +119,9 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         if (code === 0) return finish(null);
         if (!retried) {
           retried = true;
-          // 部分直链拒绝多线程 Range: 清掉控制文件后单线程重试
-          try { fs.unlinkSync(path.join(dir, partName)); } catch (e) {}
+          // 部分直链拒绝多线程 Range: 保留 .part 断点, 单线程续传
           try { fs.unlinkSync(path.join(dir, partName) + '.aria2'); } catch (e) {}
-          proc = spawnOne(['-x1', '-s1', '-k1M', '--file-allocation=none', '--max-tries=5', '--retry-wait=3', '--console-log-level=warn', '--summary-interval=1', '--allow-overwrite=true', '-d', dir, '-o', partName, ...hdrs, url]);
+          proc = spawnOne(['-x1', '-s1', '-k1M', '--file-allocation=none', '--max-tries=5', '--retry-wait=3', '-c', '--console-log-level=warn', '--summary-interval=1', '--allow-overwrite=true', '-d', dir, '-o', partName, ...hdrs, url]);
           return attach(proc);
         }
         finish(new Error('aria2c 下载失败, exit ' + code));

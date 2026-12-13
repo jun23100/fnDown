@@ -356,7 +356,7 @@ body {
 .badge-paused,
 .badge-stopped { background: var(--bg-hover); color: var(--text-muted); }
 .badge-recording { background: var(--danger-muted); color: var(--danger); position: relative; padding-left: 14px; }
-.badge-recording::before { content: ''; position: absolute; left: 5px; top: 50%; transform: translateY(-50%); width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1s ease-in-out infinite; }
+.badge-recording::before { content: ''; position: absolute; left: 5px; top: 50%; transform: translateY(-50%); width: 6px; height: 6px; border-radius: 50%; background: currentColor;  }
 .badge-live { background: var(--danger-muted); color: var(--danger); margin-left: 4px; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 .badge-encrypted { background: hsl(272, 76%, 60% / 0.12); color: hsl(272, 76%, 60%); font-size: 0.78rem; padding: 1px 6px; border-radius: 4px; }
@@ -784,8 +784,6 @@ html[data-theme='light'] .toast.info {
   max-width: 960px;
   width: calc(100% - 48px);
   background: var(--bg-glass);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid var(--accent-border);
   border-radius: var(--radius);
   box-shadow: 0 4px 20px hsl(0, 0%, 0% / 0.2), 0 0 0 1px var(--accent-glow);

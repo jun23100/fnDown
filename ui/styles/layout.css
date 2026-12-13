@@ -14,8 +14,6 @@
   top: 0;
   z-index: var(--z-sticky);
   background: var(--bg-glass);
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
   border-bottom: 1px solid var(--border-subtle);
   transition: background var(--t), border-color var(--t);
   padding-top: env(safe-area-inset-top, 0);
@@ -26,18 +24,6 @@
   background: linear-gradient(90deg, hsl(220, 100%, 60%), hsl(200, 100%, 50%) 30%, hsl(170, 100%, 42%) 60%, hsl(220, 100%, 65%));
   position: relative;
   overflow: hidden;
-}
-.header-bar::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, hsl(0, 0%, 100% / 0.4), transparent);
-  transform: translateX(-100%);
-  animation: headerShimmer 4s ease-in-out infinite;
-}
-@keyframes headerShimmer {
-  0%, 100% { transform: translateX(-100%); }
-  50% { transform: translateX(100%); }
 }
 
 .header-row {
@@ -1009,7 +995,6 @@ html[data-theme='light'] .task-item.selected {
   inset: 0;
   background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
   border-radius: 50%;
-  animation: emptyGlow 3s ease-in-out infinite;
 }
 @keyframes emptyGlow {
   0%, 100% { transform: scale(1); opacity: 0.5; }
@@ -1108,7 +1093,7 @@ html[data-theme='light'] .task-item.selected {
   height: 100%;
   background: linear-gradient(90deg, var(--accent), hsl(200, 100%, 55%));
   border-radius: 4px;
-  transition: width var(--t-slow);
+  transition: none;
   box-shadow: 0 0 8px var(--accent-glow);
   position: relative;
 }

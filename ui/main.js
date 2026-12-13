@@ -892,17 +892,20 @@ const renderTasks = () => {
     }
   } else if (structuralChange) {
     // 结构性变化: 全表重建 + 重新劫持
+    const _prevIds = new Set(_renderedIds);
     $('emptyState').style.display = 'none';
     list.innerHTML = filtered.map(renderTask).join('');
     rewireInlineOnclick(list);
     _renderedIds.clear();
     _renderedMap.clear();
     filtered.forEach(t => { _renderedIds.add(t.id); _renderedMap.set(t.id, t); });
-    // 新任务入场动画 (stagger 滑入)
+    // 仅对真正新增的任务做入场动画, 避免状态切换时整表闪动
     if (typeof animateTaskIn === 'function') {
       const items = list.querySelectorAll('.task-item');
       items.forEach((el, i) => {
-        setTimeout(() => animateTaskIn(el), i * 30);
+        if (!_prevIds.has(el.getAttribute('data-id'))) {
+          setTimeout(() => animateTaskIn(el), i * 30);
+        }
       });
     }
   } else {
@@ -3668,13 +3671,24 @@ document.querySelectorAll('.tab').forEach(tab => {
 let _renderTimer = null;
 const scheduleRender = () => {
   if (_renderTimer) return;
-  _renderTimer = requestAnimationFrame(() => {
+  const run = () => {
     _renderTimer = null;
     renderTasks();
     updateKpi();
     updateStatusBar();
-  });
+  };
+  // 隐藏/后台标签页 rAF 会被暂停, 用定时器保证进度持续刷新
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    _renderTimer = setTimeout(run, 500);
+  } else {
+    _renderTimer = requestAnimationFrame(run);
+  }
 };
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') loadTasks();
+  });
+}
 // ── SSE 指数退避 ──────────────────────────────────────────────
 let _eventSource = null;  // for beforeunload cleanup
 let _sseReconnecting = false;  // P2: 重连闭锁
