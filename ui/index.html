@@ -480,7 +480,7 @@
               <div class="form-group form-group-half">
                 <label class="form-label">同时下载任务数</label>
                 <input class="input" type="number" id="setConcurrent" min="1" max="10">
-                <div class="form-hint">低速时保持 3 个并发；持续高速时自动放宽到最多 5 个。设为小于 3 则按设置值</div>
+                <div class="form-hint">默认 3 个起步；有排队任务时每 8 秒自动补开 1 个，最多 5 个，避免宽带闲置。设为小于 3 则按设置值</div>
               </div>
               <div class="form-group form-group-half">
                 <label class="form-label">分片并发数</label>

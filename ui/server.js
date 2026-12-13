@@ -43,7 +43,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, applyTarball as applyAppTarball, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.64';
+const VERSION = '0.8.65';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1523,31 +1523,28 @@ const scheduleNext = () => {
   startTask(pending.id);
 };
 
-// 自适应并发: 低速保持 3 个, 持续高速(总速度 EWMA >=3MB/s)放宽到 5 个; 手动设置 <3 时按设置值
-let _adaptHigh = false;
-let _adaptEwma = 0;
-let _adaptHighFor = 0;
-let _adaptLowFor = 0;
+// 并发补位: 低速也继续开新任务, 从 configured(默认3) 起步, 有排队时每 8 秒补开 1 个, 最多 5 个
+let _adaptLimit = 0;
 const getConcurrentLimit = () => {
   const base = Math.max(1, Number(config.concurrentDownloads) || 3);
-  if (base < 3) return base;
-  return _adaptHigh ? 5 : 3;
+  if (base < 3) return base;            // 手动设为 1-2 时按设置值
+  if (!_adaptLimit) _adaptLimit = base;
+  return _adaptLimit;
 };
 const _adaptTimer = setInterval(() => {
-  const running = Array.from(tasks.values()).filter(t => t.status === 'downloading');
-  const total = running.reduce((sum, t) => sum + (Number(t.speed) || 0), 0);
-  _adaptEwma = _adaptEwma > 0 ? _adaptEwma * 0.6 + total * 0.4 : total;
-  if (_adaptEwma >= 3 * 1024 * 1024) { _adaptHighFor += 3; _adaptLowFor = 0; }
-  else if (_adaptEwma < 1 * 1024 * 1024) { _adaptLowFor += 3; _adaptHighFor = 0; }
-  if (!_adaptHigh && _adaptHighFor >= 9) {
-    _adaptHigh = true;
-    LOG('[sched] concurrent limit -> 5 (high speed, avg ' + Math.round(_adaptEwma / 1024) + 'KB/s)');
+  const base = Math.max(1, Number(config.concurrentDownloads) || 3);
+  if (base < 3) { _adaptLimit = base; return; }
+  const target = Math.max(base, 5);
+  if (_adaptLimit < base) _adaptLimit = base;
+  if (_adaptLimit >= target) return;
+  const running = Array.from(tasks.values()).filter(t => t.status === 'downloading').length;
+  const pending = Array.from(tasks.values()).filter(t => t.status === 'pending').length;
+  if (running >= _adaptLimit && pending > 0) {
+    _adaptLimit++;
+    LOG('[sched] concurrent limit -> ' + _adaptLimit + ' (补位: 运行 ' + running + ', 排队 ' + pending + ')');
     scheduleNext();
-  } else if (_adaptHigh && _adaptLowFor >= 15) {
-    _adaptHigh = false;
-    LOG('[sched] concurrent limit -> 3 (low speed, avg ' + Math.round(_adaptEwma / 1024) + 'KB/s)');
   }
-}, 3000);
+}, 8000);
 if (_adaptTimer && _adaptTimer.unref) _adaptTimer.unref();
 
 const retryTask = (id) => {
