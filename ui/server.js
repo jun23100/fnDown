@@ -43,7 +43,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, applyTarball as applyAppTarball, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.62';
+const VERSION = '0.8.63';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1670,13 +1670,18 @@ const startQuarkTask = (task) => {
 
   task.status = 'downloading';
   task.error = '';
-  task.progress = 0;
-  task.downloadedBytes = 0;
-  task.totalBytes = expected;
+  // 尝试间保留已有进度与已锁定的真实大小; 只有在本地 part 不存在 (真正从头开始) 时才重置
+  let _hasPart = false;
+  try { _hasPart = fs.existsSync(dest + '.part') || fs.existsSync(dest + '.part.chunked'); } catch (e) { _hasPart = false; }
+  if (!_hasPart) { task.downloadedBytes = 0; task._monoBytes = 0; task.options && (task.options._sizeLocked = false); }
+  if (expected > 0 && (!task.options || !task.options._sizeLocked || !task.totalBytes)) {
+    task.totalBytes = expected;
+    if (task.options) task.options._sizeLocked = true;
+  }
+  task.progress = task.totalBytes ? Math.min(99, Math.floor((task._monoBytes || task.downloadedBytes || 0) * 100 / task.totalBytes)) : 0;
   task.speed = 0;
   task.eta = 0;
   task.filename = path.basename(dest);
-  task._monoBytes = 0;
   task.updatedAt = Date.now();
   saveTasks();
   broadcast('task-updated', task);
@@ -1719,7 +1724,15 @@ const startQuarkTask = (task) => {
             const bytes = Math.max(task._monoBytes || 0, Number(p.downloadedBytes) || 0);
             task._monoBytes = bytes;
             task.downloadedBytes = bytes;
-            if (p.totalBytes > 0) task.totalBytes = p.totalBytes;
+            if (p.totalBytes > 0) {
+              const locked = task.options && task.options._sizeLocked && task.totalBytes > 0;
+              if (!locked) {
+                task.totalBytes = p.totalBytes;
+                if (task.options) task.options._sizeLocked = true;
+              } else if (Math.abs(p.totalBytes - task.totalBytes) > task.totalBytes * 0.05) {
+                task.totalBytes = p.totalBytes;  // 仅接受超过 5% 的明显修正
+              }
+            }
             task.progress = task.totalBytes ? Math.min(99, Math.floor(bytes * 100 / task.totalBytes)) : (Number(p.progress) || 0);
             task.speed = p.speed;
             task.eta = p.eta;
