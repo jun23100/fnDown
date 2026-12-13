@@ -2673,7 +2673,10 @@ const loadQuarkStatus = async (withAccount = true) => {
     if (outBtn) outBtn.style.display = r.loggedIn ? '' : 'none';
     const hint = $('quarkAutoHint');
     if (hint) {
-      hint.textContent = `自动检查间隔 ${r.checkMinutes || 30} 分钟` + (r.aria2c ? '' : ' · 未检测到 aria2c，单线程下载较慢');
+      const capTxt = (r.capacity && r.capacity.total)
+        ? ` · 云盘可用 ${formatBytes(r.capacity.free)}/${formatBytes(r.capacity.total)}`
+        : '';
+      hint.textContent = `自动检查间隔 ${r.checkMinutes || 30} 分钟` + capTxt + (r.aria2c ? '' : ' · 未检测到 aria2c，单线程下载较慢');
     }
     renderQuarkSubs(r.subscriptions || []);
     const anyRunning = (r.subscriptions || []).some(s => s.running);

@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.2';
+const VERSION = '0.8.3';
 // ── paths ──────────────────────────────────────────────────────────────
 const PKGVAR    = process.env.TRM_PKGVAR || process.env.TRIM_PKGVAR || null;
 const APPDEST   = process.env.TRIM_APPDEST || null;
@@ -1558,6 +1558,14 @@ const cleanupQuarkCloud = async (task) => {
     task.options.quarkCloudDeleted = true;
     delete task.options.quarkCleanupError;
     LOG('[quark] 已删除云盘转存副本:', task.options.quarkRelPath || task.options.quarkName);
+    // 容量已释放: 稍后继续下一批转存/下载
+    if (sub && sub.id) {
+      setTimeout(() => {
+        try {
+          if (!quarkSync.isRunning(sub.id)) quarkSync.check(sub.id);
+        } catch (e) { LOG('[quark] 续批检查失败:', e.message); }
+      }, 15000);
+    }
   } catch (e) {
     task.options.quarkCleanupError = String(e.message || e).slice(0, 200);
     LOG('[quark] 删除云盘转存副本失败:', task.options.quarkName, e.message);
@@ -1717,6 +1725,7 @@ const quarkQrLogin = new QrLoginManager({
 });
 // main() 启动后装配, 用于设置变更后重建定时器
 let rearmQuarkTimer = null;
+let _quarkCapCache = { at: 0, data: null };
 
 // ══════════════════════════════════════════════════════════════════
 // 从 GitHub 更新应用 (仅覆盖 ui/, 保留 ui/bin 下的 yt-dlp 二进制)
@@ -3372,14 +3381,25 @@ const startAISummary = async (url) => {
     // ══ 夸克追更 (v0.8.0) ══
     else if (pathname === '/api/quark/status' && req.method === 'GET') {
       const q = config.quark || {};
-      let loggedIn = Boolean(readQuarkCookie());
-      let nickname = q.nickname || '';
-      if (!loggedIn) nickname = '';
+      const loggedIn = Boolean(readQuarkCookie());
+      const nickname = loggedIn ? (q.nickname || '') : '';
+      let capacity = null;
+      if (loggedIn) {
+        if (_quarkCapCache.data && Date.now() - _quarkCapCache.at < 300000) {
+          capacity = _quarkCapCache.data;
+        } else {
+          try {
+            capacity = await new QuarkClient(readQuarkCookie()).capacity();
+            _quarkCapCache = { at: Date.now(), data: capacity };
+          } catch (e) { LOG('[quark] capacity query failed:', e.message); }
+        }
+      }
       sendJSON(res, 200, {
         loggedIn,
         nickname,
         checkMinutes: Number(q.checkMinutes) || 30,
         aria2c: fs.existsSync(ARIA2C_BIN),
+        capacity,
         subscriptions: quarkSync.getSubs(),
       });
     }

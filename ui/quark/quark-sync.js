@@ -34,6 +34,21 @@ const trimObj = (obj, max) => {
   return obj;
 };
 
+
+// 按云盘可用容量挑选可转存文件; 放不下的留给下一批
+export const selectFilesByCapacity = (files, cap, { reserveMin = 200 * 1024 * 1024, reserveRatio = 0.03 } = {}) => {
+  const reserve = Math.max(reserveMin, Math.round((cap.total || 0) * reserveRatio));
+  let budget = Math.max(0, (cap.free || 0) - reserve);
+  const picked = [];
+  const skipped = [];
+  for (const f of files) {
+    if ((f.size || 0) > budget) { skipped.push(f); continue; }
+    picked.push(f);
+    budget -= (f.size || 0);
+  }
+  return { picked, skipped, budget, reserve };
+};
+
 const friendlyQuarkError = (msg) => {
   const m = String(msg || '');
   if (/capacity\s*limit/i.test(m)) return '夸克网盘容量不足：请清空夸克回收站或删除云盘旧文件后重试';
@@ -98,9 +113,29 @@ export const createQuarkSync = (ctx) => {
       const newFiles = shareVideos.filter(v => !sub.seenShare[v.fid]);
       job.message = `分享内视频 ${shareVideos.length} 个, 新增 ${newFiles.length} 个`;
 
+      // 容量感知分批: 只转存当前可用空间放得下的一批; 下载完成并清理云盘副本后继续下一批
+      let transferFiles = newFiles;
+      if (newFiles.length > 0) {
+        let cap = null;
+        try { cap = await c.capacity(); } catch (e) { ctx.log('[quark] 容量查询失败:', e.message); }
+        if (cap && cap.total > 0) {
+          const gb = (n) => (n / 1024 / 1024 / 1024).toFixed(2) + 'GB';
+          const { picked } = selectFilesByCapacity(newFiles, cap);
+          transferFiles = picked;
+          job.message += `；云盘可用 ${gb(cap.free)}/${gb(cap.total)}，本批转存 ${picked.length} 个`;
+          if (picked.length < newFiles.length) {
+            job.message += `，剩余 ${newFiles.length - picked.length} 个待下批`;
+          }
+          if (picked.length === 0) {
+            const maxOne = Math.max(...newFiles.map(f => f.size));
+            throw new Error(`待转存文件超出云盘可用空间（可用 ${gb(cap.free)}，单个最大 ${gb(maxOne)}）：请清理云盘容量或升级夸克会员`);
+          }
+        }
+      }
+
       // 按分享内相对目录分组转存, 保留季/子目录结构, 避免同名文件互相覆盖
       const groups = new Map();
-      for (const f of newFiles) {
+      for (const f of transferFiles) {
         const relDir = path.posix.dirname(String(f.relPath || f.name));
         const key = relDir === '.' ? '' : relDir;
         if (!groups.has(key)) groups.set(key, []);

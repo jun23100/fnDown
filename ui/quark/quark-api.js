@@ -261,6 +261,16 @@ export class QuarkClient {
     }
   }
 
+  async capacity() {
+    const d = await this._json('GET', '/1/clouddrive/member', {
+      query: { pr: 'ucpro', fr: 'pc', uc_param_str: '', fetch_subscribe: 'true' },
+    });
+    const m = d.data || {};
+    const total = Number(m.total_capacity) || 0;
+    const used = Number(m.use_capacity) || 0;
+    return { total, used, free: Math.max(0, total - used) };
+  }
+
   // 删除账号内文件 (进入回收站, action_type=2 可恢复); 只用于清理本应用转存的副本
   async deleteFiles(fids) {
     const d = await this._json('POST', '/1/clouddrive/file/delete', {

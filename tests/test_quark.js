@@ -60,3 +60,30 @@ test('parseAriaSummary 支持 KiB 与无 ETA', () => {
 test('parseAriaSummary 忽略非进度行', () => {
   assert.equal(parseAriaSummary('06/13 12:00:00 [NOTICE] Download complete'), null);
 });
+
+import { selectFilesByCapacity } from '../ui/quark/quark-sync.js';
+
+test('容量分批: 只挑放得下的文件', () => {
+  const GB = 1024 ** 3;
+  const cap = { total: 10 * GB, used: 0.38 * GB, free: 9.62 * GB };
+  const files = [{ size: 1 * GB }, { size: 8 * GB }, { size: 1.7 * GB }];
+  const { picked, skipped } = selectFilesByCapacity(files, cap);
+  assert.equal(picked.length, 2);
+  assert.equal(skipped.length, 1);
+  assert.equal(skipped[0].size, 1.7 * GB);
+});
+
+test('容量分批: 超大文件不阻塞后续小文件', () => {
+  const GB = 1024 ** 3;
+  const cap = { total: 10 * GB, free: 5 * GB };
+  const files = [{ size: 12 * GB }, { size: 1 * GB }, { size: 2 * GB }];
+  const { picked, skipped } = selectFilesByCapacity(files, cap);
+  assert.deepEqual(picked.map(f => f.size), [1 * GB, 2 * GB]);
+  assert.deepEqual(skipped.map(f => f.size), [12 * GB]);
+});
+
+test('容量分批: 无可用空间时全部跳过', () => {
+  const cap = { total: 10 * 1024 ** 3, free: 0 };
+  const { picked } = selectFilesByCapacity([{ size: 100 }], cap);
+  assert.equal(picked.length, 0);
+});
