@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.32';
+const VERSION = '0.8.33';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1672,9 +1672,10 @@ const startQuarkTask = (task) => {
 
   (async () => {
     let lastErr = null;
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 7; attempt++) {
       if (ac.signal.aborted) break;
-      const allowSlow = attempt >= 6;
+      const mode = attempt >= 4 && attempt <= 5 ? 'chunked' : 'aria2';
+      const allowSlow = attempt === 6;
       try {
         await downloadQuarkFile({
           client: new QuarkClient(cookie),
@@ -1685,6 +1686,7 @@ const startQuarkTask = (task) => {
           expectedSize: expected,
           signal: ac.signal,
           allowSlow,
+          mode,
           onProgress: (p) => {
             if (task.status !== 'downloading') return;
             const bytes = Math.max(task._monoBytes || 0, Number(p.downloadedBytes) || 0);

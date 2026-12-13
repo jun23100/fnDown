@@ -59,6 +59,80 @@ const probeRealSize = async (url, cookie, dlCookie) => {
   } catch (e) { return 0; }
 };
 
+
+// 分段并发下载: 每段独立 Range 请求, 失败自动刷新直链重试 (专门对付尾段卡死)
+const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partName, expectedSize, concurrency = 12, chunkSize = 8 * 1024 * 1024, signal, onProgress }) => {
+  const total = Number(expectedSize) || 0;
+  if (!total) throw new Error('缺少文件大小, 无法分段下载');
+  const partPath = path.join(dir, partName);
+  const mapPath = partPath + '.chunks.json';
+  const chunks = Math.ceil(total / chunkSize);
+  let done = new Set();
+  try {
+    const j = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+    if (j && j.total === total && Array.isArray(j.done)) done = new Set(j.done.filter(n => Number.isInteger(n) && n >= 0 && n < chunks));
+  } catch (e) { /* 新下载 */ }
+  fs.mkdirSync(dir, { recursive: true });
+  try { const fd0 = fs.openSync(partPath, 'a'); fs.closeSync(fd0); fs.truncateSync(partPath, total); } catch (e) { /* 忽略 */ }
+  const chunkLen = (i) => Math.min(chunkSize, total - i * chunkSize);
+  let doneBytes = 0;
+  for (const i of done) doneBytes += chunkLen(i);
+  const saveMap = () => { try { fs.writeFileSync(mapPath, JSON.stringify({ total, done: [...done] })); } catch (e) { /* 忽略 */ } };
+  let curUrl = url, curDl = dlCookie;
+  const refresh = async () => { const r = await client.downloadUrl(fid); curUrl = r.url; curDl = r.dlCookie; };
+  let next = 0, lastT = Date.now(), lastBytes = doneBytes;
+  const emit = () => {
+    const now = Date.now();
+    const dt = Math.max(0.2, (now - lastT) / 1000);
+    const speed = Math.max(0, Math.round((doneBytes - lastBytes) / dt));
+    lastT = now; lastBytes = doneBytes;
+    onProgress({ downloadedBytes: doneBytes, totalBytes: total, progress: Math.min(99, Math.floor(doneBytes * 100 / total)), speed, eta: speed ? Math.round((total - doneBytes) / speed) : 0 });
+  };
+  emit();
+  const worker = async () => {
+    for (;;) {
+      if (signal && signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
+      const i = next++;
+      if (i >= chunks) return;
+      if (done.has(i)) continue;
+      const start = i * chunkSize;
+      const end = start + chunkLen(i) - 1;
+      let ok = false, lastErr = null;
+      for (let att = 0; att < 4 && !ok; att++) {
+        if (signal && signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
+        if (att === 2) { try { await refresh(); } catch (e) { /* 沿用旧链接 */ } }
+        try {
+          const res = await fetch(curUrl, {
+            headers: {
+              Range: 'bytes=' + start + '-' + end,
+              Cookie: cookie + (curDl ? '; ' + curDl : ''),
+              'User-Agent': QUARK_UA,
+              Referer: 'https://pan.quark.cn/',
+            },
+            signal,
+          });
+          if (res.status === 200) throw new Error('Range not supported');
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length !== end - start + 1) throw new Error('short chunk ' + buf.length);
+          const fd = fs.openSync(partPath, 'r+');
+          try { fs.writeSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
+          done.add(i); doneBytes += buf.length; saveMap(); emit();
+          ok = true;
+        } catch (e) {
+          lastErr = e;
+          if (signal && signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
+          await new Promise(r => setTimeout(r, 600));
+        }
+      }
+      if (!ok) throw lastErr || new Error('分段下载失败');
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, chunks) }, () => worker()));
+  try { fs.unlinkSync(mapPath); } catch (e) { /* 忽略 */ }
+  return partPath;
+};
+
 const moveIntoPlace = (partPath, dest) => {
   try { fs.renameSync(partPath, dest); } catch (e) {
     try { fs.copyFileSync(partPath, dest); fs.unlinkSync(partPath); } catch (e2) { throw e2; }
@@ -225,7 +299,7 @@ const runNodeStream = async ({ url, cookie, dlCookie, dir, partName, expectedSiz
  * @param {AbortSignal} [o.signal]
  * @param {(p:object)=>void} o.onProgress
  */
-export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connections = 16, expectedSize = 0, signal, onProgress, allowSlow = false }) => {
+export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connections = 16, expectedSize = 0, signal, onProgress, allowSlow = false, mode = 'aria2' }) => {
   const dir = path.dirname(dest);
   fs.mkdirSync(dir, { recursive: true });
   const partName = path.basename(dest) + '.part';
@@ -234,7 +308,9 @@ export const downloadQuarkFile = async ({ client, fid, dest, aria2cPath, connect
   if (realTotal > 0) expectedSize = realTotal;
   let partPath;
   try {
-    if (aria2cPath && fs.existsSync(aria2cPath)) {
+    if (mode === 'chunked') {
+      partPath = await runChunkedFetch({ client, fid, url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
+    } else if (aria2cPath && fs.existsSync(aria2cPath)) {
       partPath = await runAria2({ aria2cPath, url, cookie: client.cookie, dlCookie, dir, partName, connections, expectedSize, signal, onProgress, allowSlow });
     } else {
       partPath = await runNodeStream({ url, cookie: client.cookie, dlCookie, dir, partName, expectedSize, signal, onProgress });
