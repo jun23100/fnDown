@@ -400,14 +400,6 @@ body {
 }
 
 /* Shimmer animation */
-.progress-fill::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 40%;
-  background: linear-gradient(90deg, transparent, hsl(0, 0%, 100% / 0.3), transparent);
-  animation: shimmer 2s ease-in-out infinite;
-}
 
 @keyframes shimmer {
   0% { transform: translateX(-100%); }

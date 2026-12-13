@@ -1104,18 +1104,6 @@ html[data-theme='light'] .task-item.selected {
   overflow: hidden;
   position: relative;
 }
-.task-progress .progress-track::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, hsl(0, 0%, 100% / 0.2), transparent);
-  transform: translateX(-100%);
-  animation: progressShimmer 2s ease-in-out infinite;
-}
-@keyframes progressShimmer {
-  0%, 100% { transform: translateX(-100%); }
-  50% { transform: translateX(100%); }
-}
 .task-progress .progress-fill {
   height: 100%;
   background: linear-gradient(90deg, var(--accent), hsl(200, 100%, 55%));
@@ -1128,16 +1116,13 @@ html[data-theme='light'] .task-item.selected {
 .task-progress .progress-fill.tone-success { background: linear-gradient(90deg, hsl(170, 100%, 42%), hsl(170, 100%, 55%)); box-shadow: 0 0 8px hsl(170, 100%, 42% / 0.3); }
 .task-progress .progress-fill.tone-danger  { background: linear-gradient(90deg, hsl(0, 84%, 60%), hsl(0, 84%, 70%)); box-shadow: 0 0 8px hsl(0, 84%, 60% / 0.3); }
 .task-progress .progress-fill.tone-warning { background: linear-gradient(90deg, hsl(45, 100%, 50%), hsl(45, 100%, 60%)); box-shadow: 0 0 8px hsl(45, 100%, 50% / 0.3); }
-.task-progress .progress-fill.tone-live    { background: linear-gradient(90deg, hsl(340, 82%, 60%), hsl(340, 82%, 70%)); box-shadow: 0 0 8px hsl(340, 82%, 60% / 0.3); animation: livePulse 1.5s ease-in-out infinite; }
-@keyframes livePulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.75; }
-}
+.task-progress .progress-fill.tone-live    { background: linear-gradient(90deg, hsl(340, 82%, 60%), hsl(340, 82%, 70%)); box-shadow: 0 0 8px hsl(340, 82%, 60% / 0.3);  }
 
 .task-percent {
   font-size: 0.85rem;
   font-weight: 800;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   min-width: 46px;
   text-align: right;
