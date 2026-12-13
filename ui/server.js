@@ -42,7 +42,15 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.10';
+const VERSION = '0.8.11';
+// 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
+const ASSET_VER = VERSION + '-' + Date.now().toString(36);
+// 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
+const injectAssetVersion = (html) => String(html).replace(
+  /(\s(?:src|href)=")([^"?#]+\.(?:js|css))(")/g,
+  (m, pre, file, post) => (/^(https?:)?\/\//.test(file) || file.startsWith('data:')) ? m : pre + file + '?v=' + ASSET_VER + post
+);
+
 // ── paths ──────────────────────────────────────────────────────────────
 const PKGVAR    = process.env.TRM_PKGVAR || process.env.TRIM_PKGVAR || null;
 const APPDEST   = process.env.TRIM_APPDEST || null;
@@ -3646,24 +3654,39 @@ const serveStatic = (reqPath, res, req) => {
   const canGzip = COMPRESSIBLE.includes(ext);
   const acceptEnc = (req.headers['accept-encoding'] || '');
   const useGzip = canGzip && /\bgzip\b/i.test(acceptEnc);
-  // 代码类资源走 no-cache + ETag 协商: 升级后刷新即生效, 不再被旧页面缓存卡住
+  const stat = fs.statSync(fp);
+  const isHtml = ext === '.html';
   const isCodeAsset = ['.html', '.js', '.css'].includes(ext);
+  // HTML: no-store (任何代理/浏览器都不缓存), 并注入版本化资源 URL
+  // JS/CSS: 新 URL 携带 ?v=<ASSET_VER>, 升级后必然重新拉取
   const headers = {
     'Content-Type': ct,
-    'Cache-Control': isCodeAsset ? 'no-cache, must-revalidate' : 'public, max-age=86400, immutable',
+    'Cache-Control': isHtml ? 'no-store, no-cache, must-revalidate' : (isCodeAsset ? 'no-cache, must-revalidate' : 'public, max-age=86400, immutable'),
     'Vary': 'Accept-Encoding',
   };
-  // ETag: mtimeMs + size, 16 字节 hex
-  const stat = fs.statSync(fp);
-  const etag = '"' + crypto.createHash('md5').update(stat.mtimeMs + ':' + stat.size).digest('hex').slice(0, 16) + '"';
-  headers['ETag'] = etag;
-  // 304 短路
-  if (req.headers['if-none-match'] === etag) {
-    res.writeHead(304, headers);
-    res.end();
-    return;
+  if (!isHtml) {
+    const etag = '"' + crypto.createHash('md5').update(stat.mtimeMs + ':' + stat.size + ':' + ASSET_VER).digest('hex').slice(0, 16) + '"';
+    headers['ETag'] = etag;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
   }
-  if (useGzip) {
+  if (isHtml) {
+    const htmlBuf = Buffer.from(injectAssetVersion(fs.readFileSync(fp, 'utf8')), 'utf8');
+    if (useGzip) {
+      const gz = zlib.gzipSync(htmlBuf, { level: 6 });
+      headers['Content-Length'] = gz.length;
+      headers['Content-Encoding'] = 'gzip';
+      res.writeHead(200, headers);
+      res.end(gz);
+    } else {
+      headers['Content-Length'] = htmlBuf.length;
+      res.writeHead(200, headers);
+      res.end(htmlBuf);
+    }
+  } else if (useGzip) {
     // 一次性压缩: 文本类都 ≤ 100KB, 内存压力可控
     const buf = fs.readFileSync(fp);
     const gz = zlib.gzipSync(buf, { level: 6 });

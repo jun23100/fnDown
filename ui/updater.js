@@ -22,7 +22,7 @@ const cmpVersion = (a, b) => {
 };
 
 export const checkUpdate = async (currentVersion, { timeoutMs = 15000 } = {}) => {
-  const res = await fetch(RAW_PKG, { signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'fnDown-updater' } });
+  const res = await fetch(RAW_PKG + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'fnDown-updater' } });
   if (!res.ok) throw new Error('GitHub 返回 HTTP ' + res.status);
   const pkg = await res.json();
   const latest = String(pkg.version || '');
