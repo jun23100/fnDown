@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.19';
+const VERSION = '0.8.20';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -60,6 +60,12 @@ const TARGET_DIR = path.dirname(__dirname);
 const APP_DIR    = path.dirname(TARGET_DIR);
 
 const DATA_DIR  = PKGVAR ? path.join(PKGVAR, 'data') : path.join(APP_DIR, 'data');
+// 默认下载目录: fnOS 上优先使用媒体库 /vol1/1000/影视 (可用 DOWNLOAD_PATH 覆盖)
+const DEFAULT_DOWNLOAD_PATH = (() => {
+  if (process.env.DOWNLOAD_PATH) return process.env.DOWNLOAD_PATH;
+  if (process.platform !== 'win32' && fs.existsSync('/vol1/1000/影视')) return '/vol1/1000/影视';
+  return path.join(DATA_DIR, 'downloads');
+})();
 const LOG_FILE  = PKGVAR ? path.join(PKGVAR, 'info.log') : path.join(DATA_DIR, 'server.log');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const TASKS_FILE  = path.join(DATA_DIR, 'tasks.json');
@@ -553,7 +559,7 @@ const getLatestIds = (url, cookieName, lastId, lastCheckAt) => {
 // 模块 3: 配置 + 任务存储 + SSE
 // ══════════════════════════════════════════════════════════════════
 const DEFAULT_CONFIG = {
-  downloadPath: path.join(DATA_DIR, 'downloads'),
+  downloadPath: DEFAULT_DOWNLOAD_PATH,
   concurrentDownloads: 3,         // 同时下载任务数
   embedMetadata: true,             // 嵌入元数据 (标题/上传者/日期)
   writeSubs: false,                // 下载字幕
