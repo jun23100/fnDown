@@ -2912,12 +2912,17 @@ window.checkAppUpdateSilent = checkAppUpdateSilent;
 
 const showUpdateReloading = (targetVersion) => {
   toast('更新完成，应用重启中…', 'success', 60000);
+  const hardReload = () => {
+    const u = new URL(location.href);
+    u.searchParams.set('v', String(Date.now()));
+    location.replace(u.toString());
+  };
   const start = Date.now();
   const poll = async () => {
-    if (Date.now() - start > 90000) { location.reload(); return; }
+    if (Date.now() - start > 90000) { hardReload(); return; }
     try {
       const h = await API.get('/api/health');
-      if (h && h.version === targetVersion) { location.reload(); return; }
+      if (h && h.version === targetVersion) { hardReload(); return; }
     } catch (e) { /* 重启中 */ }
     setTimeout(poll, 2500);
   };

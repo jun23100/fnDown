@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.5';
+const VERSION = '0.8.6';
 // ── paths ──────────────────────────────────────────────────────────────
 const PKGVAR    = process.env.TRM_PKGVAR || process.env.TRIM_PKGVAR || null;
 const APPDEST   = process.env.TRIM_APPDEST || null;
@@ -3635,9 +3635,11 @@ const serveStatic = (reqPath, res, req) => {
   const canGzip = COMPRESSIBLE.includes(ext);
   const acceptEnc = (req.headers['accept-encoding'] || '');
   const useGzip = canGzip && /\bgzip\b/i.test(acceptEnc);
+  // 代码类资源走 no-cache + ETag 协商: 升级后刷新即生效, 不再被旧页面缓存卡住
+  const isCodeAsset = ['.html', '.js', '.css'].includes(ext);
   const headers = {
     'Content-Type': ct,
-    'Cache-Control': 'public, max-age=86400, immutable',
+    'Cache-Control': isCodeAsset ? 'no-cache, must-revalidate' : 'public, max-age=86400, immutable',
     'Vary': 'Accept-Encoding',
   };
   // ETag: mtimeMs + size, 16 字节 hex
