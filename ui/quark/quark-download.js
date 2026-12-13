@@ -61,7 +61,7 @@ const probeRealSize = async (url, cookie, dlCookie) => {
 
 
 // 分段并发下载: 每段独立 Range 请求, 失败自动刷新直链重试 (专门对付尾段卡死)
-const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partName, expectedSize, concurrency = 12, chunkSize = 8 * 1024 * 1024, signal, onProgress }) => {
+const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partName, expectedSize, concurrency = 16, chunkSize = 2 * 1024 * 1024, signal, onProgress }) => {
   const total = Number(expectedSize) || 0;
   if (!total) throw new Error('缺少文件大小, 无法分段下载');
   const partPath = path.join(dir, partName);
@@ -79,7 +79,18 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
   for (const i of done) doneBytes += chunkLen(i);
   const saveMap = () => { try { fs.writeFileSync(mapPath, JSON.stringify({ total, done: [...done] })); } catch (e) { /* 忽略 */ } };
   let curUrl = url, curDl = dlCookie;
-  const refresh = async () => { const r = await client.downloadUrl(fid); curUrl = r.url; curDl = r.dlCookie; };
+  let lastRefresh = Date.now();
+  let refreshing = null;
+  const refresh = async () => {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      try { const r = await client.downloadUrl(fid); curUrl = r.url; curDl = r.dlCookie; } catch (e) { /* 沿用旧链接 */ }
+      lastRefresh = Date.now();
+      refreshing = null;
+    })();
+    return refreshing;
+  };
+  const refreshIfStale = async () => { if (Date.now() - lastRefresh > 20000) await refresh(); };
   let next = 0, lastT = Date.now(), lastBytes = doneBytes;
   const emit = () => {
     const now = Date.now();
@@ -95,6 +106,7 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
       const i = next++;
       if (i >= chunks) return;
       if (done.has(i)) continue;
+      await refreshIfStale();
       const start = i * chunkSize;
       const end = start + chunkLen(i) - 1;
       let ok = false, lastErr = null;
