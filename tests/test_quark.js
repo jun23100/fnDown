@@ -113,3 +113,10 @@ test('sortQuarkFiles 最新优先与小文件优先', () => {
   assert.deepEqual(sortQuarkFiles(files, 'latest').map(f => f.name), ['S02E03.mp4', 'S02E02.mp4', 'S02E01.mp4']);
   assert.deepEqual(sortQuarkFiles(files, 'smallest').map(f => f.name), ['S02E02.mp4', 'S02E03.mp4', 'S02E01.mp4']);
 });
+
+test('parseEpisodeInfo 纯数字集名与年份区分', () => {
+  assert.equal(parseEpisodeInfo('004.mp4').episode, 4);
+  assert.equal(parseEpisodeInfo('189.mp4').episode, 189);
+  assert.equal(parseEpisodeInfo('196.4K.HEVC-GM.mp4').episode, 196);
+  assert.equal(parseEpisodeInfo('2025.2160p.WEB-DL.mp4').episode, null);
+});

@@ -100,6 +100,12 @@ export const parseEpisodeInfo = (name) => {
     m = base.match(/[\[(【]\s*(\d{1,3})\s*[\])】]/);
     if (m) episode = parseInt(m[1], 10);
   }
+  if (episode === null) {
+    // 纯数字集名: "004.mp4" / "189.mp4" / "196.4K.HEVC-GM.mp4" (排除 4 位年份/分辨率)
+    const stem = base.replace(/\.[^.]+$/, '');
+    m = stem.match(/^(\d{1,3})(?=[.\s_\-]|$)/);
+    if (m) episode = parseInt(m[1], 10);
+  }
   return { season, episode };
 };
 
