@@ -89,10 +89,26 @@ export const applyUpdate = async ({ appDir, currentVersion, log = () => {} }) =>
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fndown-update-'));
   try {
     log('[update] downloading tarball');
-    const res = await fetch(TARBALL, { signal: AbortSignal.timeout(180000), headers: { 'user-agent': 'fnDown-updater' } });
-    if (!res.ok) throw new Error('下载更新包失败 HTTP ' + res.status);
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 1024) throw new Error('更新包异常 (过小)');
+    const sources = [
+      TARBALL,
+      `https://github.com/${GITHUB_REPO}/archive/refs/heads/master.tar.gz`,
+      `https://api.github.com/repos/${GITHUB_REPO}/tarball/master`,
+    ];
+    let buf = null;
+    let lastErr = null;
+    for (let i = 0; i < sources.length && !buf; i++) {
+      for (let attempt = 0; attempt < 2 && !buf; attempt++) {
+        try {
+          const res = await fetch(sources[i] + (sources[i].includes('?') ? '&' : '?') + 't=' + Date.now(),
+            { cache: 'no-store', signal: AbortSignal.timeout(300000), headers: { 'user-agent': 'fnDown-updater' } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const b = Buffer.from(await res.arrayBuffer());
+          if (b.length < 1024) throw new Error('包过小');
+          buf = b;
+        } catch (e) { lastErr = e; log('[update] source', i + 1, 'attempt', attempt + 1, 'failed:', e.message); }
+      }
+    }
+    if (!buf) throw new Error('下载更新包失败: ' + (lastErr && lastErr.message));
     const tgz = path.join(tmp, 'src.tgz');
     fs.writeFileSync(tgz, buf);
 

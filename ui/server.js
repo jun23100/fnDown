@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.24';
+const VERSION = '0.8.25';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1533,6 +1533,15 @@ const createQuarkTask = ({ sub, file, localRoot }) => {
   const relPath = String(file.relPath || file.name);
   const parts = relPath.split('/');
   const fileName = parts.pop() || file.name;
+  // 分享根目录名常与剧名重复 (如 <剧名>/S02/E01), 本地已按剧名建目录, 去掉重复首层
+  if (parts.length > 0) {
+    const first = sanitizeFilename(parts[0]).toLowerCase();
+    const names = new Set([
+      sanitizeFilename(sub.name).toLowerCase(),
+      sanitizeFilename(sub.localDir || sub.name).toLowerCase(),
+    ]);
+    if (names.has(first)) parts.shift();
+  }
   const folder = path.join(root, ...parts.map(_quarkSafeSeg));
   for (const [, t] of tasks) {
     if (t.options && t.options.kind === 'quark' && t.options.quarkRelPath === relPath &&
@@ -1620,7 +1629,9 @@ const startQuarkTask = (task) => {
     }
   } catch (e) {
     task.status = 'error';
-    task.error = '创建下载目录失败: ' + e.message;
+    task.error = e.code === 'EACCES'
+      ? `无写入权限: ${folder}（请给 fnOS 应用用户 package 授予该目录写权限，或改用应用数据目录）`
+      : '创建下载目录失败: ' + e.message;
     saveTasks();
     broadcast('task-updated', task);
     return false;
