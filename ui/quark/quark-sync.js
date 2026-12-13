@@ -40,10 +40,45 @@ const normalizeSeasons = (v) => {
   const arr = Array.isArray(v) ? v : String(v || '').split(/[,，\s]+/);
   const out = [];
   for (const x of arr) {
+    const m = String(x).match(/^(\d{1,2})\s*[-~至]\s*(\d{1,2})$/);
+    if (m) {
+      const a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+      for (let n = Math.min(a, b); n <= Math.max(a, b); n++) {
+        if (n > 0 && n < 100 && !out.includes(n)) out.push(n);
+      }
+      continue;
+    }
     const n = parseInt(x, 10);
     if (Number.isInteger(n) && n > 0 && n < 100 && !out.includes(n)) out.push(n);
   }
   return out;
+};
+
+// 扫描本地已下载剧集, 用于自动续集 (按季/集)
+const scanLocalEpisodes = (root) => {
+  const bySeason = new Map();
+  const all = new Set();
+  let files = 0;
+  const walk = (dir, depth) => {
+    if (depth > 3) return;
+    let list = [];
+    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    for (const ent of list) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(full, depth + 1);
+      else if (isVideoFile(ent.name) && !ent.name.endsWith('.part')) {
+        files++;
+        const info = parseEpisodeInfo(ent.name);
+        if (info.episode !== null) {
+          const sk = info.season || 0;
+          all.add(sk + ':' + info.episode);
+          bySeason.set(sk, Math.max(bySeason.get(sk) || 0, info.episode));
+        }
+      }
+    }
+  };
+  walk(root, 0);
+  return { bySeason, all, files };
 };
 
 // ── 下载顺序: 解析季/集, 支持自然序/最新优先/小文件优先/AI 排序 ──
@@ -136,6 +171,8 @@ export const createQuarkSync = (ctx) => {
     deleteAfterDownload: s.deleteAfterDownload !== false,
     order: s.order || 'natural',
     skipSeasons: s.skipSeasons || [],
+    startEpisode: s.startEpisode || 0,
+    autoStart: s.autoStart !== false,
     createdAt: s.createdAt,
     lastCheckAt: s.lastCheckAt || 0,
     lastResult: s.lastResult || null,
@@ -170,8 +207,27 @@ export const createQuarkSync = (ctx) => {
         const { season } = parseEpisodeInfo(f.name);
         return season !== null && skipSet.has(season);
       };
-      const newFiles = shareVideos.filter(v => !sub.seenShare[v.fid] && !isSkippedSeason(v));
-      job.message = `分享内视频 ${shareVideos.length} 个, 新增 ${newFiles.length} 个`;
+      const startEp = Number(sub.startEpisode) || 0;
+      const autoStart = sub.autoStart !== false;
+      const localRoot0 = path.join(ctx.getDownloadPath(), sanitizeDir(sub.localDir || sub.name));
+      const localInfo = autoStart ? scanLocalEpisodes(localRoot0) : { bySeason: new Map(), all: new Set(), files: 0 };
+      let localSkipped = 0;
+      const newFiles = shareVideos.filter(v => {
+        if (sub.seenShare[v.fid]) return false;
+        if (isSkippedSeason(v)) return false;
+        const info = parseEpisodeInfo(v.name);
+        if (startEp > 0 && info.episode !== null && info.episode < startEp) return false;
+        if (autoStart && info.episode !== null) {
+          const sk = info.season || 0;
+          if (localInfo.all.has(sk + ':' + info.episode)) { localSkipped++; return false; }
+          const maxS = localInfo.bySeason.get(sk) || 0;
+          if (maxS > 0 && info.episode <= maxS) { localSkipped++; return false; }
+        }
+        return true;
+      });
+      job.message = `分享内视频 ${shareVideos.length} 个, 待下载 ${newFiles.length} 个`;
+      if (localSkipped > 0) job.message += `（本地已有跳过 ${localSkipped} 个）`;
+      if (startEp > 0) job.message += `，起始集 ${startEp}`;
 
       // 按订阅设置的顺序整理 (自然季集序 / 最新优先 / 小文件优先 / AI)
       const mode = sub.order || 'natural';
@@ -333,7 +389,7 @@ export const createQuarkSync = (ctx) => {
       };
     },
 
-    async add({ shareUrl, name, savePath, localDir, enabled = true, deleteAfterDownload, order, skipSeasons }) {
+    async add({ shareUrl, name, savePath, localDir, enabled = true, deleteAfterDownload, order, skipSeasons, startEpisode, autoStart }) {
       const parsed = parseShareUrl(shareUrl);
       if (subs().some(s => s.pwdId === parsed.pwdId && (s.rootFid || '0') === (parsed.fid || '0'))) {
         throw new Error('该分享已添加');
@@ -360,6 +416,8 @@ export const createQuarkSync = (ctx) => {
         enabled: enabled !== false,
         order: ['natural','latest','smallest','ai'].includes(order) ? order : 'natural',
         skipSeasons: normalizeSeasons(skipSeasons),
+        startEpisode: Math.max(0, parseInt(startEpisode, 10) || 0),
+        autoStart: autoStart !== false,
         deleteAfterDownload: deleteAfterDownload === undefined
           ? Boolean(!cfg().quark || cfg().quark.deleteAfterDownload !== false)
           : Boolean(deleteAfterDownload),
@@ -386,6 +444,16 @@ export const createQuarkSync = (ctx) => {
       persist();
       ctx.log('[quark] 删除订阅', id);
       return true;
+    },
+
+    setStart(id, { startEpisode, autoStart }) {
+      const sub = subs().find(s => s.id === id);
+      if (!sub) throw new Error('订阅不存在');
+      if (startEpisode !== undefined) sub.startEpisode = Math.max(0, parseInt(startEpisode, 10) || 0);
+      if (autoStart !== undefined) sub.autoStart = Boolean(autoStart);
+      persist();
+      ctx.log('[quark] 起始集', sub.name, sub.startEpisode || 0, '自动续集', sub.autoStart !== false);
+      return publicSub(sub);
     },
 
     setSeasons(id, skipSeasons) {

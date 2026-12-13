@@ -1164,6 +1164,15 @@
           <label class="form-label" for="quarkSkipSeasons">跳过季（可选，逗号分隔）</label>
           <input class="input" id="quarkSkipSeasons" placeholder="例如：1（不下载第一季）">
         </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="quarkStartEpisode">起始集（可选）</label>
+            <input class="input" id="quarkStartEpisode" type="number" min="0" placeholder="例：131（留空从第1集）">
+          </div>
+          <div class="form-group" style="display:flex;align-items:flex-end">
+            <label class="form-label form-label-inline"><input type="checkbox" id="quarkAutoStart" checked> 自动从本地已下载最新集之后开始</label>
+          </div>
+        </div>
         <div class="form-group">
           <label class="form-label form-label-inline"><input type="checkbox" id="quarkDeleteAfter" checked> 下载完成后删除云盘转存副本</label>
           <div class="form-hint">仅删除本应用转存到云盘暂存目录的副本（进入回收站，可恢复），不影响原始分享。</div>

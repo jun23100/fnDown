@@ -2725,7 +2725,6 @@ const renderQuarkSubs = (subs) => {
             <option value="ai" ${s.order==='ai'?'selected':''}>AI 排序</option>
           </select>
           <button class="btn btn-xs btn-ghost" onclick="quarkToggleCleanup('${esc(s.id)}')">云盘清理: ${s.deleteAfterDownload === false ? '关' : '开'}</button>
-          <input class="input" style="width:56px;height:26px;font-size:12px;padding:0 6px" title="跳过的季（逗号分隔）" value="${(s.skipSeasons||[]).join(',')}" onchange="quarkSetSkipSeasons('${esc(s.id)}', this.value)">
           <button class="btn btn-xs btn-ghost" onclick="quarkCheckSub('${esc(s.id)}', true)">同步</button>
           <button class="btn btn-xs btn-ghost" onclick="deleteQuarkSub('${esc(s.id)}')">删除</button>
         </div>
@@ -2737,6 +2736,11 @@ const renderQuarkSubs = (subs) => {
         <span>已跟踪 ${s.trackedFiles || 0} · 已建任务 ${s.downloadedFiles || 0}</span>
         <span>上次检查: ${esc(fmtQuarkTime(s.lastCheckAt))}</span>
         ${res}
+      </div>
+      <div class="quark-sub-meta" style="align-items:center">
+        <label class="form-hint">跳过季 <input class="input" style="width:70px;height:24px;font-size:12px;padding:0 5px" title="如 1-4 或 1,2" value="${esc((s.skipSeasons||[]).join(','))}" onchange="quarkSetSkipSeasons('${esc(s.id)}', this.value)"></label>
+        <label class="form-hint">起始集 <input id="start_${esc(s.id)}" class="input" style="width:64px;height:24px;font-size:12px;padding:0 5px" value="${s.startEpisode||''}" onchange="quarkSetStart('${esc(s.id)}', this.value, document.getElementById('auto_${esc(s.id)}').checked)"></label>
+        <label class="form-hint"><input type="checkbox" id="auto_${esc(s.id)}" ${s.autoStart !== false ? 'checked' : ''} onchange="quarkSetStart('${esc(s.id)}', document.getElementById('start_${esc(s.id)}').value, this.checked)"> 自动续集</label>
       </div>
     </div>`;
   }).join('');
@@ -2853,6 +2857,8 @@ const addQuarkSub = async () => {
       deleteAfterDownload: $('quarkDeleteAfter') ? $('quarkDeleteAfter').checked : true,
       order: $('quarkOrder') ? $('quarkOrder').value : 'natural',
       skipSeasons: $('quarkSkipSeasons') ? $('quarkSkipSeasons').value : '',
+      startEpisode: $('quarkStartEpisode') ? $('quarkStartEpisode').value : '',
+      autoStart: $('quarkAutoStart') ? $('quarkAutoStart').checked : true,
     }, 60000);
     $('quarkShareUrl').value = '';
     $('quarkSubName').value = '';
@@ -2929,6 +2935,15 @@ const quarkSetSkipSeasons = async (id, val) => {
   } catch (e) { toast(e.message, 'error'); }
 };
 window.quarkSetSkipSeasons = quarkSetSkipSeasons;
+
+const quarkSetStart = async (id, startEpisode, autoStart) => {
+  try {
+    await API.post(`/api/quark/subscriptions/${encodeURIComponent(id)}/start`, { startEpisode, autoStart });
+    toast('起始集设置已更新', 'success', 1800);
+    await loadQuarkStatus();
+  } catch (e) { toast(e.message, 'error'); }
+};
+window.quarkSetStart = quarkSetStart;
 
 // ── 应用更新 (GitHub) ──
 let _appUpdateInfo = null;
