@@ -288,7 +288,8 @@
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 4px 2px;
   padding: 8px 12px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -296,8 +297,6 @@
   margin: 20px auto 16px;
   max-width: 960px;
   width: calc(100% - 48px);
-  overflow-x: auto;
-  scrollbar-width: none;
   box-shadow: var(--shadow-xs);
 }
 .toolbar::-webkit-scrollbar {
@@ -1057,23 +1056,6 @@ html[data-theme='light'] .task-item.selected {
 .empty-actions .btn-ghost {
   width: 140px;
 }
-.empty-tips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
-  max-width: 480px;
-}
-.empty-tip {
-  font-size: 0.75rem;
-  color: var(--text-dim);
-  padding: 4px 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
-  font-weight: 500;
-}
-
 /* ===== Button Icon Small ===== */
 .btn-icon-sm {
   padding: 4px 6px;

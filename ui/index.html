@@ -31,10 +31,8 @@
       </div>
       <div class="header-actions">
         <button type="button" class="btn-icon" id="themeBtn" title="切换主题" onclick="toggleTheme()">🎨</button>
-        <button type="button" class="btn-icon" id="sponsorBtn" title="赞助" onclick="showModal('sponsorModal')">❤</button>
         <button type="button" class="btn-icon" id="ytDlpCheckBtn" title="检测 yt-dlp 版本" onclick="checkYtDlpUpdateNow()">🔄</button>
         <button type="button" class="btn-icon" id="appUpdateBtn" style="display:none" title="发现新版本" onclick="applyAppUpdate()">⬆️</button>
-        <button type="button" class="btn-icon" id="contactBtn" title="联系作者" onclick="showContactModal()">✉️</button>
       </div>
     </div>
   </header>
@@ -81,7 +79,7 @@
       <div class="toolbar-group">
         <button class="toolbar-btn primary" onclick="showAddTaskModal()" aria-label="添加下载任务">➕<span class="btn-text">添加</span></button>
         <button class="toolbar-btn primary-outline" onclick="showSearchModal()" aria-label="搜索视频">🔍<span class="btn-text">搜索</span></button>
-        <button class="toolbar-btn primary-outline" onclick="showInfoModal()" aria-label="解析视频 URL">📋<span class="btn-text">解析</span></button>
+        <button class="toolbar-btn primary-outline" onclick="openQuarkModal()" aria-label="夸克分享追剧">☁️<span class="btn-text">夸克</span></button>
       </div>
       <div class="toolbar-divider"></div>
       <div class="toolbar-group">
@@ -95,7 +93,6 @@
         <button class="toolbar-btn ghost" onclick="showHistoryModal()" aria-label="下载历史">📜<span class="btn-text">历史</span></button>
         <button class="toolbar-btn ghost" onclick="showFilesModal()" aria-label="已下载文件">🗂<span class="btn-text">文件</span></button>
         <button class="toolbar-btn ghost" onclick="showCookieModal()" aria-label="管理 Cookie">🍪<span class="btn-text">Cookie</span></button>
-        <button class="toolbar-btn ghost" onclick="openQuarkModal()" aria-label="夸克（分享追剧）">☁️<span class="btn-text">夸克</span></button>
         <button class="toolbar-btn ghost" onclick="showSubscriptionModal()" aria-label="管理订阅">🔔<span class="btn-text">订阅</span></button>
       </div>
     </div>
@@ -147,12 +144,6 @@
       <div class="empty-actions">
         <button class="btn btn-primary" onclick="showAddTaskModal()">➕ 添加任务</button>
         <button class="btn btn-ghost" onclick="showInfoModal()">🔍 解析 URL</button>
-      </div>
-      <div class="empty-tips">
-        <span class="empty-tip">⌨ N 新建</span>
-        <span class="empty-tip">🔍 S 搜索</span>
-        <span class="empty-tip">🔄 R 刷新</span>
-        <span class="empty-tip">📋 1-4 筛选</span>
       </div>
     </div>
   </main>
