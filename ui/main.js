@@ -2338,32 +2338,31 @@ const checkYtDlpUpdateNow = async () => {
   if (badge) badge.textContent = '检查中';
   try {
     const r = await API.get('/api/yt-dlp/check-update');
-    if (r.latest) {
-      // P2-9: current 缺失时不算新版本, 只提示 latest (旧逻辑 cur='--' 导致 hasNew 恒真误报)
-      if (!r.current) {
-        if (hint) hint.textContent = `已装版本未知 · GitHub 最新 ${r.latest}`;
-        if (badge) badge.textContent = '--';
-        toast(`GitHub 最新 yt-dlp ${r.latest}`, 'info', 4000);
-        return;
-      }
-      const cur = r.current;
-      if (badge) badge.textContent = cur;
-      const hasNew = r.latest !== cur;
-      if (hint) hint.textContent = `当前 ${cur} · GitHub 最新 ${r.latest}${hasNew ? ' · 有新版本' : ' · 已是最新'}`;
-      if (hasNew) {
-        toast(`发现新版本 yt-dlp ${r.latest}`, 'info', 5000);
-        const ok = confirm(`当前 yt-dlp ${cur}\nGitHub 最新 ${r.latest}\n\n检测到新版本，是否下载并热更新 binary？`);
-        if (ok) await ytDlpHotUpdate();
-      } else {
-        toast(`yt-dlp 已是最新 (${cur})`, 'success', 3000);
-      }
-    } else {
-      toast('未能获取最新版本', 'warning');
+    if (!r.latest) {
+      toast('无法获取 yt-dlp 最新版本，请检查网络', 'warning', 3000);
       if (hint) hint.textContent = '检测失败';
       if (badge) badge.textContent = '--';
+      return;
     }
+    if (!r.current) {
+      if (hint) hint.textContent = `已装版本未知 · GitHub 最新 ${r.latest}`;
+      if (badge) badge.textContent = '--';
+      toast(`GitHub 最新 yt-dlp v${r.latest}`, 'info', 3000);
+      return;
+    }
+    const cur = r.current;
+    if (badge) badge.textContent = cur;
+    const hasNew = r.latest !== cur;
+    if (hint) hint.textContent = `当前 v${cur} · 最新 v${r.latest}${hasNew ? ' · 可更新' : ' · 已是最新'}`;
+    if (!hasNew) {
+      toast(`yt-dlp 已是最新 v${cur}`, 'success', 2200);
+      return;
+    }
+    const ok = await showConfirm('更新 yt-dlp', `当前 v${cur} → 最新 v${r.latest}。
+是否下载并热更新内置 yt-dlp？（不影响正在下载的任务）`);
+    if (ok) await ytDlpHotUpdate();
   } catch (e) {
-    toast('检查失败: ' + e.message, 'error');
+    toast('检查失败：' + e.message, 'error', 4000);
   }
 };
 
