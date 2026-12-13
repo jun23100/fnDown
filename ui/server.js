@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.3';
+const VERSION = '0.8.4';
 // ── paths ──────────────────────────────────────────────────────────────
 const PKGVAR    = process.env.TRM_PKGVAR || process.env.TRIM_PKGVAR || null;
 const APPDEST   = process.env.TRIM_APPDEST || null;
@@ -1554,12 +1554,12 @@ const cleanupQuarkCloud = async (task) => {
   const cookie = readQuarkCookie();
   if (!cookie) return;
   try {
-    await new QuarkClient(cookie).deleteFiles([task.options.quarkCloudFid]);
+    const del = await new QuarkClient(cookie).deleteFiles([task.options.quarkCloudFid]);
     task.options.quarkCloudDeleted = true;
     delete task.options.quarkCleanupError;
-    LOG('[quark] 已删除云盘转存副本:', task.options.quarkRelPath || task.options.quarkName);
+    LOG('[quark] 已删除云盘转存副本:', task.options.quarkRelPath || task.options.quarkName, del && del.purged ? '(回收站已清空)' : '(回收站未清理)');
     // 容量已释放: 稍后继续下一批转存/下载
-    if (sub && sub.id) {
+    if (del && del.purged && sub && sub.id) {
       setTimeout(() => {
         try {
           if (!quarkSync.isRunning(sub.id)) quarkSync.check(sub.id);

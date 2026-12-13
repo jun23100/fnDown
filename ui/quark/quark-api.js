@@ -271,8 +271,8 @@ export class QuarkClient {
     return { total, used, free: Math.max(0, total - used) };
   }
 
-  // 删除账号内文件 (进入回收站, action_type=2 可恢复); 只用于清理本应用转存的副本
-  async deleteFiles(fids) {
+  // 删除账号内文件并彻底清理回收站记录(真正释放容量); 只用于清理本应用转存的副本
+  async deleteFiles(fids, { purgeRecycle = true } = {}) {
     const d = await this._json('POST', '/1/clouddrive/file/delete', {
       query: { pr: 'ucpro', fr: 'pc', uc_param_str: '' },
       body: { action_type: 2, filelist: fids, exclude_fids: [] },
@@ -281,7 +281,28 @@ export class QuarkClient {
     if (taskId) {
       try { await this.waitTask(taskId, { timeoutMs: 30000 }); } catch (e) { /* 删除已提交, 等待超时不阻塞任务 */ }
     }
-    return true;
+    let purged = false;
+    if (purgeRecycle) {
+      try {
+        await new Promise(r => setTimeout(r, 1000));
+        const want = new Set(fids.map(String));
+        const rl = await this._json('GET', '/1/clouddrive/file/recycle/list', {
+          query: { _page: 1, _size: 100, pr: 'ucpro', fr: 'pc', uc_param_str: '' },
+        });
+        const recs = (rl.data && rl.data.list) || [];
+        const ids = recs.filter(it => want.has(String(it.fid))).map(it => it.record_id).filter(Boolean);
+        if (ids.length > 0) {
+          await this._json('POST', '/1/clouddrive/file/recycle/remove', {
+            query: { uc_param_str: '', fr: 'pc', pr: 'ucpro' },
+            body: { select_mode: 2, record_list: ids },
+          });
+          purged = true;
+        }
+      } catch (e) {
+        // 回收站清理失败: 容量可能暂未释放, 不影响下载结果
+      }
+    }
+    return { purged };
   }
 
   // 返回 { url, dlCookie } — 直链需要临时 __puus cookie, 否则 403
