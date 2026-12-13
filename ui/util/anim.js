@@ -142,11 +142,12 @@
 
   // ── 4. KPI 数字计数动画 ──────────────────────────────
   window.animateKpiCounter = function(el, fromVal, toVal, suffix) {
-    if (!isReady() || !el) return;
+    if (!el) return;
+    if (!isReady()) { el.textContent = Math.round(Number(toVal) || 0) + (suffix || ''); return; }
     // 只对纯数字 KPI 做计数动画 (id 含 kpiActive, kpiCompleted, kpiTotal)
     // speed 显示文字, 跳过
     const id = el.id || '';
-    if (!id.match(/kpiActive|kpiCompleted|kpiTotal|kpiCount/)) return;
+    if (!id.match(/kpiActive|kpiCompleted|kpiTotal|kpiCount/)) { el.textContent = String(toVal); return; }
     fromVal = typeof fromVal === 'number' ? Math.round(fromVal) : 0;
     toVal = typeof toVal === 'number' ? Math.round(toVal) : 0;
     if (fromVal === toVal) return;
