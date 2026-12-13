@@ -2834,9 +2834,9 @@ const addQuarkSub = async () => {
     $('quarkSubName').value = '';
     $('quarkSavePath').value = '';
     $('quarkLocalDir').value = '';
-    toast('订阅已添加，开始首次同步', 'success');
-    await loadQuarkStatus();
+    toast('订阅已添加，已开始同步', 'success');
     await quarkCheckSub(r.subscription.id, true);
+    hideQuarkModal();
   } catch (e) {
     toast('添加失败: ' + e.message, 'error');
   } finally {
@@ -2887,6 +2887,62 @@ const quarkToggleCleanup = async (id) => {
   } catch (e) { toast(e.message, 'error'); }
 };
 window.quarkToggleCleanup = quarkToggleCleanup;
+
+// ── 应用更新 (GitHub) ──
+let _appUpdateInfo = null;
+
+const checkAppUpdateSilent = async () => {
+  try {
+    const r = await API.get('/api/update/check');
+    _appUpdateInfo = r;
+    const btn = $('appUpdateBtn');
+    if (!btn) return;
+    if (r.updateAvailable) {
+      btn.style.display = '';
+      btn.title = `发现新版本 v${r.latest}，点击从 GitHub 更新`;
+    } else {
+      btn.style.display = 'none';
+    }
+  } catch (e) { /* 离线或 GitHub 不可达时忽略 */ }
+};
+window.checkAppUpdateSilent = checkAppUpdateSilent;
+
+const showUpdateReloading = (targetVersion) => {
+  toast('更新完成，应用重启中…', 'success', 60000);
+  const start = Date.now();
+  const poll = async () => {
+    if (Date.now() - start > 90000) { location.reload(); return; }
+    try {
+      const h = await API.get('/api/health');
+      if (h && h.version === targetVersion) { location.reload(); return; }
+    } catch (e) { /* 重启中 */ }
+    setTimeout(poll, 2500);
+  };
+  setTimeout(poll, 3000);
+};
+
+const applyAppUpdate = async () => {
+  let info = _appUpdateInfo;
+  if (!info || !info.updateAvailable) {
+    try {
+      info = await API.get('/api/update/check?refresh=1');
+      _appUpdateInfo = info;
+    } catch (e) { toast('检查更新失败: ' + e.message, 'error'); return; }
+  }
+  if (!info.updateAvailable) { toast('已是最新版本 v' + (info.current || ''), 'info'); return; }
+  const ok = await showConfirm('从 GitHub 更新',
+    `当前 v${info.current} → v${info.latest}。将从 ${info.repoUrl || 'GitHub'} 下载代码并覆盖应用（保留 yt-dlp 二进制），随后自动重启。`);
+  if (!ok) return;
+  try {
+    toast('正在下载并应用更新…', 'info', 5000);
+    const r = await API.post('/api/update/apply', {}, 180000);
+    if (!r.updated) { toast(r.message || '已是最新版本', 'info'); return; }
+    showUpdateReloading(r.to || info.latest);
+  } catch (e) {
+    toast('更新失败: ' + e.message, 'error', 6000);
+  }
+};
+window.applyAppUpdate = applyAppUpdate;
 
 
 // ── 订阅管理 ──────────────────────────────────────────────────
@@ -3820,6 +3876,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (h.version) $('headerVersion').textContent = 'v' + h.version;
     if (h.ytDlpCurrent !== undefined && h.ytDlpCurrent) $('ytDlpVersionBadge').textContent = h.ytDlpCurrent;
   } catch (e) {}
+  checkAppUpdateSilent();
   // 入场动画 (KPI 卡片依次飞入 + 工具栏淡入)
   setTimeout(() => {
     if (typeof animatePageEntrance === 'function') animatePageEntrance();

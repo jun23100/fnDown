@@ -1,0 +1,112 @@
+/**
+ * 从 GitHub 更新应用代码 (仅更新 ui/, 保留 ui/bin 下的 yt-dlp 二进制)
+ * 仓库：jun23100/fnDown (public)
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+export const GITHUB_REPO = 'jun23100/fnDown';
+const RAW_PKG = `https://raw.githubusercontent.com/${GITHUB_REPO}/master/package.json`;
+const TARBALL = `https://codeload.github.com/${GITHUB_REPO}/tar.gz/refs/heads/master`;
+
+const cmpVersion = (a, b) => {
+  const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '0').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+};
+
+export const checkUpdate = async (currentVersion, { timeoutMs = 15000 } = {}) => {
+  const res = await fetch(RAW_PKG, { signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'fnDown-updater' } });
+  if (!res.ok) throw new Error('GitHub 返回 HTTP ' + res.status);
+  const pkg = await res.json();
+  const latest = String(pkg.version || '');
+  if (!latest) throw new Error('无法读取远程版本号');
+  const updateAvailable = cmpVersion(latest, currentVersion) > 0;
+  return {
+    current: currentVersion,
+    latest,
+    updateAvailable,
+    repo: GITHUB_REPO,
+    tarball: TARBALL,
+  };
+};
+
+const runTar = (args) => new Promise((resolve, reject) => {
+  const p = spawn('tar', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  let err = '';
+  p.stderr.on('data', c => { err += c.toString('utf8'); });
+  p.on('error', reject);
+  p.on('close', code => code === 0 ? resolve() : reject(new Error('tar 解包失败: ' + err.slice(-200))));
+});
+
+const copyTree = (src, dest, { skipNames = [] } = {}) => {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+    if (skipNames.includes(ent.name)) continue;
+    const s = path.join(src, ent.name);
+    const d = path.join(dest, ent.name);
+    if (ent.isDirectory()) copyTree(s, d, { skipNames });
+    else if (ent.isFile()) fs.copyFileSync(s, d);
+  }
+};
+
+/**
+ * 下载并应用更新。返回 { version }
+ * 只覆盖 ui/ (跳过 ui/bin)，旧代码备份在 ui.bak-<version>-<ts>
+ */
+export const applyUpdate = async ({ appDir, currentVersion, log = () => {} }) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fndown-update-'));
+  try {
+    log('[update] downloading tarball');
+    const res = await fetch(TARBALL, { signal: AbortSignal.timeout(180000), headers: { 'user-agent': 'fnDown-updater' } });
+    if (!res.ok) throw new Error('下载更新包失败 HTTP ' + res.status);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 1024) throw new Error('更新包异常 (过小)');
+    const tgz = path.join(tmp, 'src.tgz');
+    fs.writeFileSync(tgz, buf);
+
+    log('[update] extracting');
+    await runTar(['-xzf', tgz, '-C', tmp]);
+    const rootName = fs.readdirSync(tmp).find(n => n.startsWith('fndown-') && fs.statSync(path.join(tmp, n)).isDirectory());
+    if (!rootName) throw new Error('更新包结构异常');
+
+    const srcPkgPath = path.join(tmp, rootName, 'package.json');
+    if (!fs.existsSync(srcPkgPath)) throw new Error('更新包缺少 package.json');
+    const srcPkg = JSON.parse(fs.readFileSync(srcPkgPath, 'utf8'));
+    const newVersion = String(srcPkg.version || '');
+    if (!newVersion) throw new Error('更新包版本号无效');
+    if (cmpVersion(newVersion, currentVersion) < 0) throw new Error(`远程版本 ${newVersion} 低于当前 ${currentVersion}`);
+    if (srcPkg.name !== 'fndown') throw new Error('更新包 appname 不匹配: ' + srcPkg.name);
+
+    const srcUi = path.join(tmp, rootName, 'ui');
+    if (!fs.existsSync(srcUi)) throw new Error('更新包缺少 ui 目录');
+
+    const destUi = path.join(appDir, 'ui');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backup = path.join(appDir, `ui.bak-${currentVersion}-${stamp}`);
+    log('[update] backup to ' + backup);
+    copyTree(destUi, backup, { skipNames: ['bin'] });
+
+    log('[update] applying ui files');
+    copyTree(srcUi, destUi, { skipNames: ['bin'] });
+
+    fs.writeFileSync(path.join(appDir, '.update-info.json'),
+      JSON.stringify({ version: newVersion, repo: GITHUB_REPO, appliedAt: Date.now() }, null, 2));
+
+    // 只保留最近一个备份
+    for (const n of fs.readdirSync(appDir)) {
+      if (n.startsWith('ui.bak-') && path.join(appDir, n) !== backup) {
+        try { fs.rmSync(path.join(appDir, n), { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
+      }
+    }
+    return { version: newVersion };
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
+  }
+};

@@ -39,9 +39,10 @@ import { QuarkClient } from './quark/quark-api.js';
 import { QrLoginManager } from './quark/qr-login.js';
 import { createQuarkSync } from './quark/quark-sync.js';
 import { downloadQuarkFile } from './quark/quark-download.js';
+import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.0';
+const VERSION = '0.8.2';
 // ── paths ──────────────────────────────────────────────────────────────
 const PKGVAR    = process.env.TRM_PKGVAR || process.env.TRIM_PKGVAR || null;
 const APPDEST   = process.env.TRIM_APPDEST || null;
@@ -1716,6 +1717,45 @@ const quarkQrLogin = new QrLoginManager({
 });
 // main() 启动后装配, 用于设置变更后重建定时器
 let rearmQuarkTimer = null;
+
+// ══════════════════════════════════════════════════════════════════
+// 从 GitHub 更新应用 (仅覆盖 ui/, 保留 ui/bin 下的 yt-dlp 二进制)
+// ══════════════════════════════════════════════════════════════════
+const APP_UPDATE_DIR = APPDEST || TARGET_DIR;
+let _appUpdateCache = { at: 0, info: null };
+let _appUpdating = false;
+
+const getAppUpdateInfo = async (force = false) => {
+  if (!force && _appUpdateCache.info && Date.now() - _appUpdateCache.at < 30 * 60000) {
+    return _appUpdateCache.info;
+  }
+  const info = await checkAppUpdate(VERSION);
+  _appUpdateCache = { at: Date.now(), info };
+  return info;
+};
+
+const restartServerAfterUpdate = () => {
+  if (process.platform === 'win32' || !PKGVAR) {
+    return { restarted: false, reason: '当前环境需手动重启' };
+  }
+  const serverJs = path.join(UI_DIR, 'server.js');
+  const cmd = `sleep 2; exec "${process.execPath}" "${serverJs}" >> "${LOG_FILE}" 2>&1`;
+  const child = spawn('sh', ['-c', cmd], {
+    detached: true,
+    stdio: 'ignore',
+    cwd: TARGET_DIR,
+    env: process.env,
+  });
+  child.unref();
+  try { fs.writeFileSync(path.join(PKGVAR, 'app.pid'), String(child.pid)); } catch (e) { LOG('[update] write pid failed:', e.message); }
+  setTimeout(() => {
+    LOG('[update] restarting server');
+    try { if (typeof saveTasksNow === 'function') saveTasksNow(); } catch (e) { /* 忽略 */ }
+    try { if (typeof saveConfigNow === 'function') saveConfigNow(); } catch (e) { /* 忽略 */ }
+    process.exit(0);
+  }, 1500);
+  return { restarted: true };
+};
 
 // ── parseAndCreateTask: 先解析再建文件夹+info.txt, 然后开始下载 ──────────
 const parseAndCreateTask = async (url, options = {}) => {
@@ -3433,6 +3473,36 @@ const startAISummary = async (url) => {
       saveConfig();
       if (typeof rearmQuarkTimer === 'function' && rearmQuarkTimer) rearmQuarkTimer();
       sendJSON(res, 200, { ok: true, checkMinutes: minutes });
+    }
+    // ── 应用更新 (GitHub) ──
+    else if (pathname === '/api/update/check' && req.method === 'GET') {
+      try {
+        const u = new URL(req.url, 'http://localhost');
+        const info = await getAppUpdateInfo(u.searchParams.get('refresh') === '1');
+        sendJSON(res, 200, { ...info, repoUrl: 'https://github.com/' + APP_GITHUB_REPO, updating: _appUpdating });
+      } catch (e) {
+        sendJSON(res, 200, { current: VERSION, updateAvailable: false, error: e.message, repoUrl: 'https://github.com/' + APP_GITHUB_REPO });
+      }
+    }
+    else if (pathname === '/api/update/apply' && req.method === 'POST') {
+      if (_appUpdating) return sendJSON(res, 409, { error: '正在更新中' });
+      _appUpdating = true;
+      try {
+        const info = await getAppUpdateInfo(true);
+        if (!info.updateAvailable) {
+          _appUpdating = false;
+          return sendJSON(res, 200, { ok: true, updated: false, message: '已是最新版本', current: VERSION });
+        }
+        LOG('[update] applying', VERSION, '->', info.latest);
+        const r = await applyAppUpdate({ appDir: APP_UPDATE_DIR, currentVersion: VERSION, log: (...a) => LOG(...a) });
+        _appUpdateCache = { at: 0, info: null };
+        const restart = restartServerAfterUpdate();
+        sendJSON(res, 200, { ok: true, updated: true, from: VERSION, to: r.version, restart });
+      } catch (e) {
+        _appUpdating = false;
+        LOG('[update] failed:', e.message);
+        sendJSON(res, 500, { error: '更新失败: ' + e.message });
+      }
     }
     // ── cookies (多网站管理) ──
     else if (pathname === '/api/cookies' && req.method === 'GET') {

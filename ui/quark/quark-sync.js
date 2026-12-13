@@ -34,6 +34,15 @@ const trimObj = (obj, max) => {
   return obj;
 };
 
+const friendlyQuarkError = (msg) => {
+  const m = String(msg || '');
+  if (/capacity\s*limit/i.test(m)) return '夸克网盘容量不足：请清空夸克回收站或删除云盘旧文件后重试';
+  if (/自己的分享/.test(m)) return m + '（请使用其他人创建的分享链接）';
+  if (/share.*(invalid|expire|not\s*found)|失效|过期/i.test(m)) return '分享链接已失效，请检查链接和提取码';
+  if (/cookie|login|登录/i.test(m) && /无效|expire|invalid/i.test(m)) return '夸克登录已失效，请重新扫码登录';
+  return m;
+};
+
 export const createQuarkSync = (ctx) => {
   const jobs = new Map(); // subId -> {state, startedAt, message, newFiles, newTasks}
   const stokenCache = new Map(); // pwdId -> stoken
@@ -157,8 +166,7 @@ export const createQuarkSync = (ctx) => {
       sub.lastCheckAt = Date.now();
       sub.lastResult = { state: 'ok', message: job.message, newFiles: job.newFiles, newTasks: created, at: sub.lastCheckAt };
     } catch (e) {
-      let msg = e.message || String(e);
-      if (/自己的分享/.test(msg)) msg += '（请使用其他人创建的分享链接）';
+      const msg = friendlyQuarkError(e.message || String(e));
       job.state = 'error';
       job.message = msg;
       sub.lastCheckAt = Date.now();
