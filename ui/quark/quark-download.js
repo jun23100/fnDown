@@ -60,6 +60,31 @@ const probeRealSize = async (url, cookie, dlCookie) => {
 };
 
 
+// 从 aria2 控制文件恢复已完成分片, 避免重启后整文件重下
+const seedDoneFromAria2 = (aria2Path, total, chunkSize, chunks, chunkLen) => {
+  const out = new Set();
+  try {
+    const b = fs.readFileSync(aria2Path);
+    if (b.length < 38) return out;
+    if (b.readUInt16BE(0) !== 1) return out;
+    const extLen = b.readUInt32BE(2);
+    let off = 6 + extLen + 20;
+    const pieceLen = b.readUInt32BE(off); off += 4;
+    const totalLen = Number(b.readBigUInt64BE(off)); off += 8;
+    if (!pieceLen || totalLen !== total) return out;
+    const bitfield = b.subarray(off);
+    const pieceDone = (pi) => (bitfield[pi >> 3] & (0x80 >> (pi & 7))) !== 0;
+    for (let i = 0; i < chunks; i++) {
+      const s0 = i * chunkSize, e0 = s0 + chunkLen(i);
+      const first = Math.floor(s0 / pieceLen), last = Math.ceil(e0 / pieceLen) - 1;
+      let all = true;
+      for (let pi = first; pi <= last; pi++) { if (!pieceDone(pi)) { all = false; break; } }
+      if (all) out.add(i);
+    }
+  } catch (e) { /* 无控制文件或格式不符 */ }
+  return out;
+};
+
 // 分段并发下载: 每段独立 Range 请求, 失败自动刷新直链重试 (专门对付尾段卡死)
 const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partName, expectedSize, concurrency = 16, chunkSize = 2 * 1024 * 1024, signal, onProgress }) => {
   const total = Number(expectedSize) || 0;
@@ -75,6 +100,12 @@ const runChunkedFetch = async ({ client, fid, url, cookie, dlCookie, dir, partNa
   fs.mkdirSync(dir, { recursive: true });
   try { const fd0 = fs.openSync(partPath, 'a'); fs.closeSync(fd0); fs.truncateSync(partPath, total); } catch (e) { /* 忽略 */ }
   const chunkLen = (i) => Math.min(chunkSize, total - i * chunkSize);
+  if (done.size < chunks) {
+    const seeded = seedDoneFromAria2(partPath.replace(/\.chunked$/, '.aria2'), total, chunkSize, chunks, chunkLen);
+    let added = 0;
+    for (const i of seeded) if (!done.has(i)) { done.add(i); added++; }
+    if (added) console.log('[quark] chunked seed from aria2:', added, 'chunks, total done', done.size, '/', chunks);
+  }
   let baseBytes = 0;
   for (const i of done) baseBytes += chunkLen(i);
   const partial = new Map();
