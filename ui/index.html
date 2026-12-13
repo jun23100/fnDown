@@ -19,8 +19,8 @@
       <div class="header-left">
         <div class="yt-logo">▶</div>
         <div class="header-info">
-          <h1 class="header-title">fnDown <span class="version-badge" id="ytDlpVersionBadge" title="yt-dlp 版本">--</span></h1>
-          <div class="header-subtitle" id="headerSubtitle">yt-dlp 视频下载器 · 1000+ 站点</div>
+          <h1 class="header-title">fnDown <span class="version-badge" id="ytDlpVersionBadge" title="下载引擎版本">--</span></h1>
+          <div class="header-subtitle" id="headerSubtitle">fnDown 视频下载器 · 1000+ 站点</div>
         </div>
       </div>
       <div class="header-center">
@@ -31,7 +31,7 @@
       </div>
       <div class="header-actions">
         <button type="button" class="btn-icon" id="themeBtn" title="切换主题" onclick="toggleTheme()">🎨</button>
-        <button type="button" class="btn-icon" id="ytDlpCheckBtn" title="检测 yt-dlp 版本" onclick="checkYtDlpUpdateNow()">🔄</button>
+        <button type="button" class="btn-icon" id="ytDlpCheckBtn" title="检测下载引擎版本" onclick="checkYtDlpUpdateNow()">🔄</button>
         <button type="button" class="btn-icon" id="appUpdateBtn" style="display:none" title="发现新版本" onclick="applyAppUpdate()">⬆️</button>
       </div>
     </div>
@@ -151,7 +151,7 @@
   <div class="footer">
     <p class="mb-0">
       <span class="footer-icon">💻</span> fnDown <span id="headerVersion">v0.6.3</span> ·
-      <span class="footer-icon">❤️</span> <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener" class="footer-link">yt-dlp</a> ·
+      <span class="footer-icon">❤️</span> <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener" class="footer-link">下载引擎</a> ·
       © <span id="copyright-year"></span> fnDown
       <span class="kbd-hint" title="快捷键: N 新建 · S 搜索 · R 刷新 · 1-4 筛选 · ? 帮助" onclick="showShortcutsHelp()">⌨ 快捷键</span>
     </p>
@@ -481,7 +481,7 @@
               <div class="form-group form-group-half">
                 <label class="form-label">默认格式</label>
                 <input class="input" id="setFormat" placeholder="bv*+ba/b">
-                <div class="form-hint">yt-dlp 格式表达式</div>
+                <div class="form-hint">下载引擎格式表达式</div>
               </div>
               <div class="form-group form-group-half">
                 <label class="form-label">格式排序</label>
@@ -595,7 +595,7 @@
               <div class="form-group form-group-half">
                 <label class="form-label">FFprobe 路径</label>
                 <label class="form-label form-label-inline" id="ffprobePathHint">自动跟随 ffmpeg 同目录 (无需手动填)</label>
-                <div class="form-hint">转码时 yt-dlp 需要 ffprobe</div>
+                <div class="form-hint">转码需要 ffprobe</div>
               </div>
             </div>
             <div class="form-row">
@@ -629,7 +629,7 @@
                 <label class="form-label form-label-inline"><input type="checkbox" id="setEtaVerbose"> ETA 详细显示 (01h23m45s)</label>
               </div>
               <div class="form-group form-group-half">
-                <label class="form-label">yt-dlp 版本</label>
+                <label class="form-label">下载引擎版本</label>
                 <div class="input-group">
                   <span class="form-hint" id="ytDlpVersionHint" style="flex:1;padding:6px 0">检测中…</span>
                   <button class="btn btn-ghost" type="button" onclick="checkYtDlpUpdateNow()">🔄 检查更新</button>
@@ -664,7 +664,7 @@
             <div class="form-group">
               <label class="form-label">复杂过滤 (--match-filters)</label>
               <input class="input" id="setMatchFilters" placeholder="例: !is_live & like_count&gt;?100 & duration&lt;600">
-              <div class="form-hint">用 & 组合多个条件, 字段参考 yt-dlp OUTPUT TEMPLATE</div>
+              <div class="form-hint">用 & 组合多个条件, 字段参考下载引擎 OUTPUT TEMPLATE</div>
             </div>
           </div>
 
@@ -700,13 +700,13 @@
             </div>
             <!-- v0.5.0: 导入 yt-dlp.conf -->
             <div class="form-group">
-              <label class="form-label">导入 yt-dlp 配置文件 (--option value 格式, # 开头为注释)</label>
+              <label class="form-label">导入下载引擎配置文件 (--option value 格式, # 开头为注释)</label>
               <textarea class="input" id="ytDlpConfText" rows="4" placeholder="# 粘贴 ~/.config/yt-dlp/config 或 yt-dlp.conf 内容&#10;--format bv*+ba/b&#10;--output %(title)s [%(id)s].%(ext)s&#10;--write-subs&#10;--proxy http://127.0.0.1:7890"></textarea>
               <div style="margin-top:6px;display:flex;gap:6px">
                 <button class="btn btn-primary" type="button" onclick="importYtDlpConf()">📥 解析并导入</button>
                 <button class="btn btn-ghost" type="button" onclick="$('ytDlpConfText').value=''">🗑 清空</button>
               </div>
-              <div class="form-hint" id="ytDlpConfHint">支持 30 个常用 yt-dlp 参数白名单, 未知参数自动忽略</div>
+              <div class="form-hint" id="ytDlpConfHint">支持 30 个常用下载引擎参数白名单, 未知参数自动忽略</div>
             </div>
           </div>
 
@@ -829,7 +829,7 @@
     <div class="modal-body">
       <div class="form-hint" style="margin-bottom:12px">
         某些视频站需要登录才能下 (YouTube 会员 / B站大会员 等)。<br>
-        每个网站一套 cookie，新建任务时可选 → 自动作为 <code>--cookies</code> 参数传给 yt-dlp。
+        每个网站一套 cookie，新建任务时可选 → 自动作为 <code>--cookies</code> 参数传给下载引擎。
       </div>
       <div class="form-group">
         <label class="form-label">已配置的 Cookie</label>
@@ -895,7 +895,7 @@
     <div class="modal-body">
       <div class="form-hint" style="margin-bottom:12px">
         订阅频道/播放列表后, 系统每 5 分钟自动检查新内容并下载。<br>
-        支持 YouTube 频道、B 站 UP 主、播放列表等 yt-dlp 支持的 URL。
+        支持 YouTube 频道、B 站 UP 主、播放列表等下载引擎支持的 URL。
       </div>
       <div class="form-group">
         <label class="form-label">已订阅的频道</label>

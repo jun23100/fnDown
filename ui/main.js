@@ -2378,7 +2378,7 @@ const checkYtDlpUpdateHint = async () => {
   if (!hint) return;
   try {
     const r = await API.get('/api/health');
-    hint.textContent = `当前 v${r.version} · yt-dlp ${r.ytDlpExists ? '✓' : '✗'}`;
+    hint.textContent = `当前 v${r.version} · 下载引擎 ${r.ytDlpExists ? '✓' : '✗'}`;
     if (r.aria2cExists !== undefined) {
       hint.textContent += ` · aria2c ${r.aria2cExists ? '✓' : '✗'}`;
     }
@@ -2399,7 +2399,7 @@ const checkYtDlpUpdateNow = async () => {
   try {
     const r = await API.get('/api/yt-dlp/check-update');
     if (!r.latest) {
-      toast('无法获取 yt-dlp 最新版本，请检查网络', 'warning', 3000);
+      toast('无法获取下载引擎最新版本，请检查网络', 'warning', 3000);
       if (hint) hint.textContent = '检测失败';
       if (badge) badge.textContent = '--';
       return;
@@ -2407,7 +2407,7 @@ const checkYtDlpUpdateNow = async () => {
     if (!r.current) {
       if (hint) hint.textContent = `已装版本未知 · GitHub 最新 ${r.latest}`;
       if (badge) badge.textContent = '--';
-      toast(`GitHub 最新 yt-dlp v${r.latest}`, 'info', 3000);
+      toast(`GitHub 最新下载引擎 v${r.latest}`, 'info', 3000);
       return;
     }
     const cur = r.current;
@@ -2415,11 +2415,11 @@ const checkYtDlpUpdateNow = async () => {
     const hasNew = r.latest !== cur;
     if (hint) hint.textContent = `当前 v${cur} · 最新 v${r.latest}${hasNew ? ' · 可更新' : ' · 已是最新'}`;
     if (!hasNew) {
-      toast(`yt-dlp 已是最新 v${cur}`, 'success', 2200);
+      toast(`下载引擎已是最新 v${cur}`, 'success', 2200);
       return;
     }
-    const ok = await showConfirm('更新 yt-dlp', `当前 v${cur} → 最新 v${r.latest}。
-是否下载并热更新内置 yt-dlp？（不影响正在下载的任务）`);
+    const ok = await showConfirm('更新下载引擎', `当前 v${cur} → 最新 v${r.latest}。
+是否下载并热更新内置下载引擎？（不影响正在下载的任务）`);
     if (ok) await ytDlpHotUpdate();
   } catch (e) {
     toast('检查失败：' + e.message, 'error', 4000);
@@ -2434,7 +2434,7 @@ const ytDlpHotUpdate = async () => {
     // P2-10: 成功以 r.ok 为准; version 缺失仍算成功, 只是暂时显示未知 (不能用 r.ok && r.version 误判失败)
     if (r.ok) {
       const ver = r.version || '未知版本';
-      toast(`yt-dlp 已热更新至 ${ver}`, 'success', 5000);
+      toast(`下载引擎已热更新至 ${ver}`, 'success', 5000);
       if (badge) badge.textContent = r.version || '--';
       // 刷新设置里的 hint (原只更新 badge, hint 停留旧状态)
       checkYtDlpUpdateHint();
@@ -2489,7 +2489,7 @@ window.applyTemplatePreset = applyTemplatePreset;
 const importYtDlpConf = async () => {
   const ta = $('ytDlpConfText');
   const hint = $('ytDlpConfHint');
-  if (!ta || !ta.value.trim()) { toast('请先粘贴 yt-dlp.conf 内容', 'warning'); return; }
+  if (!ta || !ta.value.trim()) { toast('请先粘贴配置文件内容', 'warning'); return; }
   if (hint) hint.textContent = '解析中…';
   try {
     const r = await API.post('/api/config/import-yt-dlp-conf', { content: ta.value });
@@ -3053,7 +3053,7 @@ const applyAppUpdate = async () => {
   }
   if (!info.updateAvailable) { toast('已是最新版本 v' + (info.current || ''), 'info'); return; }
   const ok = await showConfirm('从 GitHub 更新',
-    `当前 v${info.current} → v${info.latest}。将从 ${info.repoUrl || 'GitHub'} 下载代码并覆盖应用（保留 yt-dlp 二进制），随后自动重启。`);
+    `当前 v${info.current} → v${info.latest}。将从 ${info.repoUrl || 'GitHub'} 下载代码并覆盖应用（保留下载引擎二进制），随后自动重启。`);
   if (!ok) return;
   try {
     toast('正在下载并应用更新…', 'info', 5000);
@@ -3427,7 +3427,7 @@ const copyYtDlpCmd = async (id) => {
   const cmd = `yt-dlp \\\n  -f "${window._config?.format || 'bv*+ba/b'}" \\\n  -o "${window._config?.outputTemplate || '%(title)s [%(id)s].%(ext)s'}" \\\n  "${t.url}"`;
   try {
     await navigator.clipboard.writeText(cmd);
-    toast('已复制 yt-dlp 命令到剪贴板', 'success');
+    toast('已复制下载命令到剪贴板', 'success');
   } catch (e) {
     // 降级: prompt 显示
     window.prompt('复制以下命令:', cmd);
@@ -3933,7 +3933,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // health
   try {
     const h = await API.get('/api/health');
-    if (h.ytDlpExists) $('headerSubtitle').textContent = `yt-dlp ${h.arch} · ffmpeg ${h.ffmpegExists ? '✓' : '✗'}`;
+    if (h.ytDlpExists) $('headerSubtitle').textContent = `fnDown · 视频下载器 · ffmpeg ${h.ffmpegExists ? '✓' : '✗'}`;
     if (h.version) $('headerVersion').textContent = 'v' + h.version;
     if (h.ytDlpCurrent !== undefined && h.ytDlpCurrent) $('ytDlpVersionBadge').textContent = h.ytDlpCurrent;
   } catch (e) {}
