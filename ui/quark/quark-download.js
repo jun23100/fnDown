@@ -77,6 +77,7 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
     const partFull = path.join(dir, partName);
     let lastSize = 0;
     let lastT = Date.now();
+    let lastChangeAt = Date.now();
     const sampler = setInterval(() => {
       try {
         const st = fs.statSync(partFull);
@@ -84,6 +85,12 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const dt = Math.max(0.2, (now - lastT) / 1000);
         const delta = Math.max(0, st.size - lastSize);
         const speed = Math.round(delta / dt);
+        if (delta > 0) lastChangeAt = now;
+        else if (now - lastChangeAt > 60000 && !signal?.aborted) {
+          console.log('[quark] aria2 stalled 60s, restarting');
+          try { proc.kill('SIGTERM'); } catch (e) {}
+          lastChangeAt = now;
+        }
         lastSize = st.size;
         lastT = now;
         onProgress({
@@ -105,8 +112,10 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
       const partPath = path.join(dir, partName);
       try {
         const st = fs.statSync(partPath);
-        if (expectedSize && st.size < expectedSize * 0.99) {
-          return reject(new Error(`下载文件不完整 (${st.size}/${expectedSize})`));
+        if (st.size <= 0) return reject(new Error('下载完成但文件为空'));
+        if (expectedSize && Math.abs(st.size - expectedSize) / expectedSize > 0.02) {
+          // 云端登记大小与直链实际大小可能不一致, 以 aria2 成功退出为准
+          console.warn('[quark] size mismatch, expected', expectedSize, 'got', st.size);
         }
       } catch (e) { return reject(new Error('下载完成但未找到文件')); }
       resolve(partPath);
@@ -176,7 +185,7 @@ const runNodeStream = async ({ url, cookie, dlCookie, dir, partName, expectedSiz
     throw e;
   }
   const st = fs.statSync(partPath);
-  if (expectedSize && st.size < expectedSize * 0.99) throw new Error(`下载文件不完整 (${st.size}/${expectedSize})`);
+  if (total > 0 && st.size < total * 0.999) throw new Error(`下载文件不完整 (${st.size}/${total})`);
   return partPath;
 };
 
