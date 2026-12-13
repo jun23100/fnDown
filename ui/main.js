@@ -2725,6 +2725,7 @@ const renderQuarkSubs = (subs) => {
             <option value="ai" ${s.order==='ai'?'selected':''}>AI 排序</option>
           </select>
           <button class="btn btn-xs btn-ghost" onclick="quarkToggleCleanup('${esc(s.id)}')">云盘清理: ${s.deleteAfterDownload === false ? '关' : '开'}</button>
+          <input class="input" style="width:56px;height:26px;font-size:12px;padding:0 6px" title="跳过的季（逗号分隔）" value="${(s.skipSeasons||[]).join(',')}" onchange="quarkSetSkipSeasons('${esc(s.id)}', this.value)">
           <button class="btn btn-xs btn-ghost" onclick="quarkCheckSub('${esc(s.id)}', true)">同步</button>
           <button class="btn btn-xs btn-ghost" onclick="deleteQuarkSub('${esc(s.id)}')">删除</button>
         </div>
@@ -2851,6 +2852,7 @@ const addQuarkSub = async () => {
       localDir: ($('quarkLocalDir').value || '').trim(),
       deleteAfterDownload: $('quarkDeleteAfter') ? $('quarkDeleteAfter').checked : true,
       order: $('quarkOrder') ? $('quarkOrder').value : 'natural',
+      skipSeasons: $('quarkSkipSeasons') ? $('quarkSkipSeasons').value : '',
     }, 60000);
     $('quarkShareUrl').value = '';
     $('quarkSubName').value = '';
@@ -2918,6 +2920,15 @@ const quarkSetOrder = async (id, order) => {
   } catch (e) { toast(e.message, 'error'); }
 };
 window.quarkSetOrder = quarkSetOrder;
+
+const quarkSetSkipSeasons = async (id, val) => {
+  try {
+    await API.post(`/api/quark/subscriptions/${encodeURIComponent(id)}/seasons`, { skipSeasons: val });
+    toast('跳过季已更新', 'success', 1800);
+    await loadQuarkStatus();
+  } catch (e) { toast(e.message, 'error'); }
+};
+window.quarkSetSkipSeasons = quarkSetSkipSeasons;
 
 // ── 应用更新 (GitHub) ──
 let _appUpdateInfo = null;

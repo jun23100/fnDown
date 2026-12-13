@@ -36,6 +36,16 @@ const trimObj = (obj, max) => {
 
 
 
+const normalizeSeasons = (v) => {
+  const arr = Array.isArray(v) ? v : String(v || '').split(/[,，\s]+/);
+  const out = [];
+  for (const x of arr) {
+    const n = parseInt(x, 10);
+    if (Number.isInteger(n) && n > 0 && n < 100 && !out.includes(n)) out.push(n);
+  }
+  return out;
+};
+
 // ── 下载顺序: 解析季/集, 支持自然序/最新优先/小文件优先/AI 排序 ──
 const _cnNum = { '一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10 };
 export const parseEpisodeInfo = (name) => {
@@ -125,6 +135,7 @@ export const createQuarkSync = (ctx) => {
     enabled: s.enabled !== false,
     deleteAfterDownload: s.deleteAfterDownload !== false,
     order: s.order || 'natural',
+    skipSeasons: s.skipSeasons || [],
     createdAt: s.createdAt,
     lastCheckAt: s.lastCheckAt || 0,
     lastResult: s.lastResult || null,
@@ -154,7 +165,12 @@ export const createQuarkSync = (ctx) => {
         shareVideos = await walkShareVideos(c, sub.pwdId, stoken, sub.rootFid || '0');
       }
       sub.seenShare = sub.seenShare || {};
-      const newFiles = shareVideos.filter(v => !sub.seenShare[v.fid]);
+      const skipSet = new Set((sub.skipSeasons || []).map(Number));
+      const isSkippedSeason = (f) => {
+        const { season } = parseEpisodeInfo(f.name);
+        return season !== null && skipSet.has(season);
+      };
+      const newFiles = shareVideos.filter(v => !sub.seenShare[v.fid] && !isSkippedSeason(v));
       job.message = `分享内视频 ${shareVideos.length} 个, 新增 ${newFiles.length} 个`;
 
       // 按订阅设置的顺序整理 (自然季集序 / 最新优先 / 小文件优先 / AI)
@@ -243,6 +259,7 @@ export const createQuarkSync = (ctx) => {
         if (sub.ledger[key]) continue;
         const nameKey = normalizeDedupeName(path.posix.basename(relPath)) + '|' + v.size;
         if (!shareKeys.has(nameKey)) continue;
+        if (skipSet.size > 0 && isSkippedSeason(v)) { sub.ledger[key] = { taskId: '', at: Date.now(), note: 'skipped-season' }; continue; }
         const localFile = path.join(localRoot, ...relPath.split('/').map(sanitizeDir));
         try {
           if (fs.existsSync(localFile) && (v.size === 0 || fs.statSync(localFile).size >= v.size * 0.99)) {
@@ -316,7 +333,7 @@ export const createQuarkSync = (ctx) => {
       };
     },
 
-    async add({ shareUrl, name, savePath, localDir, enabled = true, deleteAfterDownload, order }) {
+    async add({ shareUrl, name, savePath, localDir, enabled = true, deleteAfterDownload, order, skipSeasons }) {
       const parsed = parseShareUrl(shareUrl);
       if (subs().some(s => s.pwdId === parsed.pwdId && (s.rootFid || '0') === (parsed.fid || '0'))) {
         throw new Error('该分享已添加');
@@ -342,6 +359,7 @@ export const createQuarkSync = (ctx) => {
         localDir: String(localDir || '').trim() || sanitizeDir(displayName),
         enabled: enabled !== false,
         order: ['natural','latest','smallest','ai'].includes(order) ? order : 'natural',
+        skipSeasons: normalizeSeasons(skipSeasons),
         deleteAfterDownload: deleteAfterDownload === undefined
           ? Boolean(!cfg().quark || cfg().quark.deleteAfterDownload !== false)
           : Boolean(deleteAfterDownload),
@@ -368,6 +386,15 @@ export const createQuarkSync = (ctx) => {
       persist();
       ctx.log('[quark] 删除订阅', id);
       return true;
+    },
+
+    setSeasons(id, skipSeasons) {
+      const sub = subs().find(s => s.id === id);
+      if (!sub) throw new Error('订阅不存在');
+      sub.skipSeasons = normalizeSeasons(skipSeasons);
+      persist();
+      ctx.log('[quark] 跳过季', sub.name, sub.skipSeasons.join(',') || '无');
+      return publicSub(sub);
     },
 
     setOrder(id, order) {

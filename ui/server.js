@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.25';
+const VERSION = '0.8.26';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -3550,6 +3550,7 @@ const startAISummary = async (url) => {
           enabled: body.enabled,
           deleteAfterDownload: body.deleteAfterDownload,
           order: body.order,
+          skipSeasons: body.skipSeasons,
         });
         sendJSON(res, 200, { ok: true, subscription: sub });
       } catch (e) { sendJSON(res, 400, { error: e.message }); }
@@ -3566,6 +3567,14 @@ const startAISummary = async (url) => {
       try {
         const r = quarkSync.check(id);
         sendJSON(res, 200, { ok: true, ...r });
+      } catch (e) { sendJSON(res, 400, { error: e.message }); }
+    }
+    else if (pathname.match(/^\/api\/quark\/subscriptions\/[^/]+\/seasons$/) && req.method === 'POST') {
+      const id = pathname.split('/')[4];
+      const body = await parseBody(req);
+      try {
+        const sub = quarkSync.setSeasons(id, body.skipSeasons);
+        sendJSON(res, 200, { ok: true, subscription: sub });
       } catch (e) { sendJSON(res, 400, { error: e.message }); }
     }
     else if (pathname.match(/^\/api\/quark\/subscriptions\/[^/]+\/order$/) && req.method === 'POST') {
