@@ -901,7 +901,11 @@ const renderTasks = () => {
   const list = $('taskList');
   // M-3: 搜索 + 状态筛选
   const query = ($('searchInput')?.value || '').trim().toLowerCase();
-  let byFilter = currentFilter === 'all' ? tasks : tasks.filter(t => t.status === currentFilter);
+  // 「下载中」含排队/处理中, 与标签计数/KPI 口径一致
+  const ACTIVE_STATUSES = ['downloading', 'pending', 'processing'];
+  let byFilter = currentFilter === 'all'
+    ? tasks
+    : (currentFilter === 'downloading' ? tasks.filter(t => ACTIVE_STATUSES.includes(t.status)) : tasks.filter(t => t.status === currentFilter));
   // 兼容新状态: retry-scheduled 归入 pending 显示
   if (currentFilter === 'all') {
     byFilter = tasks.filter(t => !['retry-scheduled'].includes(t.status));
