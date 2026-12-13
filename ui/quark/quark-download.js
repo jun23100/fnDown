@@ -178,7 +178,10 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
     let lastSize = 0;
     let lastT = Date.now();
     let lastChangeAt = Date.now();
-    let lowSince = 0;
+    let winT = Date.now();
+    let winBytes = 0;
+    let slowAccum = 0;
+    let winInit = false;
     const sampler = setInterval(() => {
       try {
         const st = fs.statSync(partFull);
@@ -186,17 +189,22 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const dt = Math.max(0.2, (now - lastT) / 1000);
         const delta = Math.max(0, st.size - lastSize);
         const speed = Math.round(delta / dt);
+        if (!winInit) { winBytes = st.size; winT = now; winInit = true; }
         if (!allowSlow && !signal?.aborted) {
-          // 快速模式: 低于 50KB/s 持续 20s 或完全停滞 30s 都换链路
-          if (!lowSince && speed < 50 * 1024) lowSince = now;
-          else if (speed >= 50 * 1024) lowSince = 0;
-          const tooSlow = lowSince && now - lowSince > 20000;
-          const stalled = delta === 0 && now - lastChangeAt > 30000;
-          if (tooSlow || stalled) {
-            console.log('[quark] aria2 slow/stalled, restarting');
-            try { proc.kill('SIGTERM'); } catch (e) {}
-            lowSince = 0;
-            lastChangeAt = now;
+          // 快速模式: 用 5s 窗口平均速度判断, 累计低速 20s 或停滞 30s 换链路
+          const winSec = (now - winT) / 1000;
+          if (winSec >= 5) {
+            const avg = (st.size - winBytes) / Math.max(1, winSec);
+            if (avg < 50 * 1024) slowAccum += winSec;
+            else slowAccum = 0;
+            winT = now;
+            winBytes = st.size;
+            if (slowAccum >= 20 || (delta === 0 && now - lastChangeAt > 30000)) {
+              console.log('[quark] aria2 slow/stalled, switching link');
+              try { proc.kill('SIGTERM'); } catch (e) {}
+              slowAccum = 0;
+              lastChangeAt = now;
+            }
           }
         }
         lastSize = st.size;
