@@ -85,6 +85,64 @@ const copyTree = (src, dest, { skipNames = [] } = {}) => {
  * 下载并应用更新。返回 { version }
  * 只覆盖 ui/ (跳过 ui/bin)，旧代码备份在 ui.bak-<version>-<ts>
  */
+// 解包并应用一个本地/已下载的源码 tgz (tar.gz)
+export const applyTarball = async ({ tgzPath, appDir, currentVersion, log = () => {} }) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fndown-apply-'));
+  try {
+    fs.copyFileSync(tgzPath, path.join(tmp, 'src.tgz'));
+    // 先校验条目路径, 防路径穿越
+    const entries = await new Promise((resolve, reject) => {
+      const cp = spawn('tar', ['-tzf', 'src.tgz'], { cwd: tmp, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '', err = '';
+      cp.stdout.on('data', c => { out += c.toString('utf8'); });
+      cp.stderr.on('data', c => { err += c.toString('utf8'); });
+      cp.on('error', reject);
+      cp.on('close', code => code === 0 ? resolve(out.split(/\r?\n/).filter(Boolean)) : reject(new Error('tar 列表失败: ' + err.slice(-200))));
+    });
+    for (const ent of entries) {
+      if (ent.startsWith('/') || ent.split('/').includes('..')) throw new Error('更新包含非法路径: ' + ent);
+    }
+    log('[update] extracting');
+    await runTar(['-xzf', 'src.tgz', '-C', '.'], tmp);
+    const dirs = fs.readdirSync(tmp).filter(n => {
+      try { return fs.statSync(path.join(tmp, n)).isDirectory(); } catch (e) { return false; }
+    });
+    const rootName = dirs.find(n => fs.existsSync(path.join(tmp, n, 'package.json')) && fs.existsSync(path.join(tmp, n, 'ui')));
+    if (!rootName) throw new Error('更新包结构异常');
+
+    const srcPkg = JSON.parse(fs.readFileSync(path.join(tmp, rootName, 'package.json'), 'utf8'));
+    const newVersion = String(srcPkg.version || '');
+    if (!newVersion) throw new Error('更新包版本号无效');
+    if (cmpVersion(newVersion, currentVersion) < 0) throw new Error(`包版本 ${newVersion} 低于当前 ${currentVersion}`);
+    if (srcPkg.name !== 'fndown') throw new Error('更新包 appname 不匹配: ' + srcPkg.name);
+
+    const srcUi = path.join(tmp, rootName, 'ui');
+    if (!fs.existsSync(srcUi)) throw new Error('更新包缺少 ui 目录');
+
+    const destUi = path.join(appDir, 'ui');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backup = path.join(appDir, `ui.bak-${currentVersion}-${stamp}`);
+    log('[update] backup to ' + backup);
+    copyTree(destUi, backup, { skipNames: ['bin'] });
+
+    log('[update] applying ui files');
+    copyTree(srcUi, destUi, { skipNames: ['bin'] });
+
+    const manifestPath = syncManifestVersion(appDir, newVersion);
+    fs.writeFileSync(path.join(appDir, '.update-info.json'),
+      JSON.stringify({ version: newVersion, source: 'tarball', appliedAt: Date.now(), manifest: manifestPath }, null, 2));
+
+    for (const n of fs.readdirSync(appDir)) {
+      if (n.startsWith('ui.bak-') && path.join(appDir, n) !== backup) {
+        try { fs.rmSync(path.join(appDir, n), { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
+      }
+    }
+    return { version: newVersion, manifest: manifestPath };
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
+  }
+};
+
 export const applyUpdate = async ({ appDir, currentVersion, log = () => {} }) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fndown-update-'));
   try {
@@ -111,46 +169,7 @@ export const applyUpdate = async ({ appDir, currentVersion, log = () => {} }) =>
     if (!buf) throw new Error('下载更新包失败: ' + (lastErr && lastErr.message));
     const tgz = path.join(tmp, 'src.tgz');
     fs.writeFileSync(tgz, buf);
-
-    log('[update] extracting');
-    await runTar(['-xzf', 'src.tgz', '-C', '.'], tmp);
-    const dirs = fs.readdirSync(tmp).filter(n => {
-      try { return fs.statSync(path.join(tmp, n)).isDirectory(); } catch (e) { return false; }
-    });
-    const rootName = dirs.find(n => fs.existsSync(path.join(tmp, n, 'package.json')) && fs.existsSync(path.join(tmp, n, 'ui')));
-    if (!rootName) throw new Error('更新包结构异常');
-
-    const srcPkgPath = path.join(tmp, rootName, 'package.json');
-    if (!fs.existsSync(srcPkgPath)) throw new Error('更新包缺少 package.json');
-    const srcPkg = JSON.parse(fs.readFileSync(srcPkgPath, 'utf8'));
-    const newVersion = String(srcPkg.version || '');
-    if (!newVersion) throw new Error('更新包版本号无效');
-    if (cmpVersion(newVersion, currentVersion) < 0) throw new Error(`远程版本 ${newVersion} 低于当前 ${currentVersion}`);
-    if (srcPkg.name !== 'fndown') throw new Error('更新包 appname 不匹配: ' + srcPkg.name);
-
-    const srcUi = path.join(tmp, rootName, 'ui');
-    if (!fs.existsSync(srcUi)) throw new Error('更新包缺少 ui 目录');
-
-    const destUi = path.join(appDir, 'ui');
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const backup = path.join(appDir, `ui.bak-${currentVersion}-${stamp}`);
-    log('[update] backup to ' + backup);
-    copyTree(destUi, backup, { skipNames: ['bin'] });
-
-    log('[update] applying ui files');
-    copyTree(srcUi, destUi, { skipNames: ['bin'] });
-
-    const manifestPath = syncManifestVersion(appDir, newVersion);
-    fs.writeFileSync(path.join(appDir, '.update-info.json'),
-      JSON.stringify({ version: newVersion, repo: GITHUB_REPO, appliedAt: Date.now(), manifest: manifestPath }, null, 2));
-
-    // 只保留最近一个备份
-    for (const n of fs.readdirSync(appDir)) {
-      if (n.startsWith('ui.bak-') && path.join(appDir, n) !== backup) {
-        try { fs.rmSync(path.join(appDir, n), { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
-      }
-    }
-    return { version: newVersion, manifest: manifestPath };
+    return await applyTarball({ tgzPath: tgz, appDir, currentVersion, log });
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
   }

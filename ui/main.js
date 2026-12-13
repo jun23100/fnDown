@@ -3067,6 +3067,49 @@ const applyAppUpdate = async () => {
 };
 window.applyAppUpdate = applyAppUpdate;
 
+// ── 离线更新：本地上传 / 局域网 URL ──
+const uploadUpdatePkg = async () => {
+  const input = $('setUploadPkg');
+  const f = input && input.files && input.files[0];
+  if (!f) { toast('请先选择 .tgz 更新包', 'info'); return; }
+  if (!/\.(tgz|tar\.gz)$/i.test(f.name)) { toast('仅支持 .tgz / .tar.gz 更新包', 'info'); return; }
+  const hint = $('lanUpdateHint');
+  if (hint) hint.textContent = '上传中… ' + (f.size / 1048576).toFixed(1) + ' MB';
+  try {
+    const r = await fetch('/api/update/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: f
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    if (hint) hint.textContent = '';
+    showUpdateReloading(data.to);
+  } catch (e) {
+    if (hint) hint.textContent = '';
+    toast('上传更新失败: ' + e.message, 'error', 6000);
+  }
+};
+window.uploadUpdatePkg = uploadUpdatePkg;
+
+const applyLanUpdate = async () => {
+  const el = $('setLanUpdateUrl');
+  const url = el ? el.value.trim() : '';
+  if (!url) { toast('请填写局域网更新包地址', 'info'); return; }
+  const hint = $('lanUpdateHint');
+  if (hint) hint.textContent = '正在从局域网下载更新包…';
+  try {
+    const r = await API.post('/api/update/apply-lan', { url }, 180000);
+    if (!r.updated) { toast(r.message || '无需更新', 'info'); return; }
+    if (hint) hint.textContent = '';
+    showUpdateReloading(r.to);
+  } catch (e) {
+    if (hint) hint.textContent = '';
+    toast('局域网更新失败: ' + e.message, 'error', 6000);
+  }
+};
+window.applyLanUpdate = applyLanUpdate;
+
 
 // ── 订阅管理 ──────────────────────────────────────────────────
 let _subscriptions = [];

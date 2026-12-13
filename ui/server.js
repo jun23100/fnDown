@@ -32,6 +32,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import net from 'node:net';
+import dns from 'node:dns';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { applyLine as _applyProgressLine, newTask as _newProgressTask } from './util/progress-aggregator.js';
@@ -39,10 +40,10 @@ import { QuarkClient } from './quark/quark-api.js';
 import { QrLoginManager } from './quark/qr-login.js';
 import { createQuarkSync } from './quark/quark-sync.js';
 import { downloadQuarkFile } from './quark/quark-download.js';
-import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
+import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, applyTarball as applyAppTarball, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.46';
+const VERSION = '0.8.47';
 // 静态资源版本标签: 每次启动变化, 配合 HTML 注入 ?v= 彻底避免旧 JS/CSS 缓存
 const ASSET_VER = VERSION + '-' + Date.now().toString(36);
 // 给 HTML 中的本地 js/css 追加版本参数 (?v=ASSET_VER), 防止旧资源缓存
@@ -1858,6 +1859,42 @@ const readPkgManifestVersion = () => {
 };
 let _appUpdateCache = { at: 0, info: null };
 let _appUpdating = false;
+
+const readRawBody = (req, limit) => new Promise((resolve, reject) => {
+  const chunks = [];
+  let n = 0;
+  req.on('data', c => {
+    n += c.length;
+    if (n > limit) { req.destroy(); reject(new Error('请求体过大')); return; }
+    chunks.push(c);
+  });
+  req.on('end', () => resolve(Buffer.concat(chunks)));
+  req.on('error', reject);
+});
+
+const isPrivateIp = (ip) => {
+  if (!net.isIP(ip)) return false;
+  if (ip.includes(':')) return ip === '::1' || /^f[cd]/i.test(ip) || /^fe[89ab]/i.test(ip);
+  const p = ip.split('.').map(Number);
+  if (p[0] === 10 || p[0] === 127) return true;
+  if (p[0] === 192 && p[1] === 168) return true;
+  if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+  return false;  // 169.254.x.x 云元数据等一律拒绝
+};
+
+const assertLanUrl = async (raw) => {
+  let u;
+  try { u = new URL(raw); } catch (e) { throw new Error('无效的更新地址'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('仅支持 http/https');
+  const host = u.hostname;
+  if (net.isIP(host)) {
+    if (!isPrivateIp(host)) throw new Error('仅允许局域网私网地址');
+    return u;
+  }
+  const addrs = await dns.promises.lookup(host, { all: true });
+  if (!addrs.length || !addrs.every(a => isPrivateIp(a.address))) throw new Error('仅允许局域网私网地址');
+  return u;
+};
 
 const getAppUpdateInfo = async (force = false) => {
   if (!force && _appUpdateCache.info && Date.now() - _appUpdateCache.at < 30 * 60000) {
@@ -3708,6 +3745,52 @@ else if (pathname === '/api/history' && req.method === 'GET') {
       } catch (e) {
         _appUpdating = false;
         LOG('[update] failed:', e.message);
+        sendJSON(res, 500, { error: '更新失败: ' + e.message });
+      }
+    }
+    // ── 离线更新 (本地上传 / 局域网) ──
+    else if (pathname === '/api/update/upload' && req.method === 'POST') {
+      if (_appUpdating) return sendJSON(res, 409, { error: '正在更新中' });
+      _appUpdating = true;
+      try {
+        const buf = await readRawBody(req, 128 * 1024 * 1024);
+        if (buf.length < 1024) throw new Error('文件过小');
+        const tgz = path.join(DATA_DIR, 'update-upload-' + Date.now() + '.tgz');
+        fs.writeFileSync(tgz, buf);
+        const r = await applyAppTarball({ tgzPath: tgz, appDir: APP_UPDATE_DIR, currentVersion: VERSION, log: (...a) => LOG(...a) });
+        try { fs.unlinkSync(tgz); } catch (e) { /* 忽略 */ }
+        _appUpdateCache = { at: 0, info: null };
+        const restart = restartServerAfterUpdate();
+        sendJSON(res, 200, { ok: true, updated: true, from: VERSION, to: r.version, restart });
+      } catch (e) {
+        _appUpdating = false;
+        LOG('[update] upload failed:', e.message);
+        sendJSON(res, 500, { error: '更新失败: ' + e.message });
+      }
+    }
+    else if (pathname === '/api/update/apply-lan' && req.method === 'POST') {
+      if (_appUpdating) return sendJSON(res, 409, { error: '正在更新中' });
+      _appUpdating = true;
+      try {
+        const body = await parseBody(req);
+        const target = String(body.url || '').trim();
+        const url = await assertLanUrl(target);
+        LOG('[update] downloading LAN package:', url.href);
+        const res2 = await fetch(url.href, { signal: AbortSignal.timeout(120000), headers: { 'user-agent': 'fnDown-updater' } });
+        if (!res2.ok) throw new Error('下载失败 HTTP ' + res2.status);
+        const buf = Buffer.from(await res2.arrayBuffer());
+        if (buf.length < 1024) throw new Error('包过小');
+        if (buf.length > 128 * 1024 * 1024) throw new Error('包过大 (max 128MB)');
+        const tgz = path.join(DATA_DIR, 'update-lan-' + Date.now() + '.tgz');
+        fs.writeFileSync(tgz, buf);
+        const r = await applyAppTarball({ tgzPath: tgz, appDir: APP_UPDATE_DIR, currentVersion: VERSION, log: (...a) => LOG(...a) });
+        try { fs.unlinkSync(tgz); } catch (e) { /* 忽略 */ }
+        _appUpdateCache = { at: 0, info: null };
+        const restart = restartServerAfterUpdate();
+        sendJSON(res, 200, { ok: true, updated: true, from: VERSION, to: r.version, restart });
+      } catch (e) {
+        _appUpdating = false;
+        LOG('[update] LAN update failed:', e.message);
         sendJSON(res, 500, { error: '更新失败: ' + e.message });
       }
     }

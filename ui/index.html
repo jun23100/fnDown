@@ -496,6 +496,19 @@
               <label class="form-label">HTTP 代理 (可选)</label>
               <input class="input" id="setProxyUrl" placeholder="http://127.0.0.1:7890">
             </div>
+            <div class="form-group">
+              <label class="form-label">离线更新（局域网 / 本地上传）</label>
+              <div class="form-hint">NAS 访问不了 GitHub 时使用：选择 .tgz 源码包上传，或用本机临时 HTTP 服务提供下载地址。更新后应用自动重启。</div>
+              <div class="input-group" style="margin-top:8px">
+                <input class="input" id="setLanUpdateUrl" placeholder="http://192.168.1.10:8000/fndown.tgz" style="flex:1">
+                <button type="button" class="btn btn-ghost" onclick="applyLanUpdate()">局域网更新</button>
+              </div>
+              <div class="input-group" style="margin-top:8px">
+                <input type="file" id="setUploadPkg" accept=".tgz,.gz,application/gzip" class="input" style="flex:1">
+                <button type="button" class="btn btn-ghost" onclick="uploadUpdatePkg()">上传更新</button>
+              </div>
+              <div class="form-hint" id="lanUpdateHint"></div>
+            </div>
             <div class="form-group form-group-inline">
               <label class="form-label form-label-inline"><input type="checkbox" id="setEmbedMetadata"> 嵌入元数据</label>
               <label class="form-label form-label-inline"><input type="checkbox" id="setWriteSubs"> 下载字幕</label>
