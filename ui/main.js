@@ -1125,7 +1125,12 @@ const startRewireObserver = () => {
 };
 window.startRewireObserver = startRewireObserver;
 
+let _lastKpiAt = 0;
 const updateKpi = () => {
+  // 节流: 下载进度高频推送时, KPI/迷你图最多 1 秒刷新一次, 避免数字与动画持续闪烁
+  const _now = Date.now();
+  if (_now - _lastKpiAt < 1000) return;
+  _lastKpiAt = _now;
   const active = tasks.filter(t => t.status === 'downloading' || t.status === 'pending' || t.status === 'processing').length;
   const completed = tasks.filter(t => t.status === 'completed').length;
   const total = tasks.length;
@@ -1148,6 +1153,11 @@ const setKpi = (id, value) => {
   if (!el) return;
   const oldVal = el.textContent;
   if (el.textContent !== String(value)) {
+    // 实时速度变化频繁: 只更新文本, 不做脉冲/计数动画 (否则数字会一直闪)
+    if (id === 'kpiSpeed') {
+      el.textContent = value;
+      return;
+    }
     // 数字 KPI 用 count-up 动画 (id 含 kpiActive/kpiCompleted/kpiTotal)
     if (typeof animateKpiCounter === 'function' && id.match(/kpiActive|kpiCompleted|kpiTotal/)) {
       const oldNum = parseInt(oldVal) || 0;

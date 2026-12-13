@@ -42,7 +42,7 @@ import { downloadQuarkFile } from './quark/quark-download.js';
 import { checkUpdate as checkAppUpdate, applyUpdate as applyAppUpdate, GITHUB_REPO as APP_GITHUB_REPO } from './updater.js';
 
 // ── version (保持与 manifest 一致 ────────────────────────────────────────
-const VERSION = '0.8.8';
+const VERSION = '0.8.9';
 // ── paths ──────────────────────────────────────────────────────────────
 const PKGVAR    = process.env.TRM_PKGVAR || process.env.TRIM_PKGVAR || null;
 const APPDEST   = process.env.TRIM_APPDEST || null;
@@ -666,6 +666,7 @@ LOG('config loaded, downloadPath=' + config.downloadPath);
 // ── tasks store ───────────────────────────────────────────────────────
 let tasks = new Map();   // id -> Task
 let _taskIdCounter = 0;
+const _resumeQuarkOnBoot = [];
 const loadTasks = () => {
   try {
     if (fs.existsSync(TASKS_FILE)) {
@@ -674,6 +675,11 @@ const loadTasks = () => {
         // 启动时所有 downloading 重置为 pending (让用户重新触发)
         if (['downloading', 'pending', 'processing'].includes(t.status)) {
           t.status = 'paused';
+          if (t.options && t.options.kind === 'quark' && t.options._autoResume) {
+            _resumeQuarkOnBoot.push(t.id);
+          }
+        } else if (t.status === 'paused' && t.options && t.options.kind === 'quark' && t.options._autoResume) {
+          _resumeQuarkOnBoot.push(t.id);
         }
         tasks.set(t.id, t);
         _taskIdCounter = Math.max(_taskIdCounter, parseInt(t.id.split('_')[1]) || 0);
@@ -710,7 +716,7 @@ const _sseClients = new Set();
 const _sseThrottle = new Map();  // taskId -> { lastSent, data }
 const _ssePending = new Map();   // taskId -> data (待发送的最近一次)
 const _sseFlushTimer = setInterval(() => {
-  // 每 250ms flush 一次待发送的 progress 事件
+  // 每 700ms flush 一次待发送的 progress 事件 (降低前端重绘与动画频率)
   for (const [taskId, data] of _ssePending) {
     _flushSSE('task-progress', data);
     _ssePending.delete(taskId);
@@ -719,7 +725,7 @@ const _sseFlushTimer = setInterval(() => {
     _flushSSE('task-updated', data);
     _sseTaskUpdated.delete(taskId);
   }
-}, 250);
+}, 700);
 const _sseTaskUpdated = new Map();
 const _flushSSE = (event, data) => {
   try {
@@ -1530,6 +1536,7 @@ const createQuarkTask = ({ sub, file, localRoot }) => {
     quarkSize: file.size,
     quarkSubId: sub.id,
     _downloadFolder: folder,
+    _autoResume: true,
     tags: ['夸克'],
   });
   task.title = file.name;
@@ -1759,6 +1766,12 @@ const restartServerAfterUpdate = () => {
   try { fs.writeFileSync(path.join(PKGVAR, 'app.pid'), String(child.pid)); } catch (e) { LOG('[update] write pid failed:', e.message); }
   setTimeout(() => {
     LOG('[update] restarting server');
+    // 温和停止下载器并标记 paused, 重启后自动续传 (.part 保留)
+    for (const [id, proc] of _procs) {
+      try { proc.kill('SIGTERM'); } catch (e) { /* 忽略 */ }
+      const tt = tasks.get(id);
+      if (tt && tt.status === 'downloading') tt.status = 'paused';
+    }
     try { if (typeof saveTasksNow === 'function') saveTasksNow(); } catch (e) { /* 忽略 */ }
     try { if (typeof saveConfigNow === 'function') saveConfigNow(); } catch (e) { /* 忽略 */ }
     process.exit(0);
@@ -3762,6 +3775,29 @@ const main = () => {
   rearmQuarkTimer = armQuarkTimer;
   process.on('SIGTERM', () => { try { clearInterval(_quarkTimer); } catch (e) {} });
   process.on('SIGINT', () => { try { clearInterval(_quarkTimer); } catch (e) {} });
+  // 更新/崩溃重启后: 自动续传夸克下载任务
+  if (_resumeQuarkOnBoot.length > 0) {
+    const ids = _resumeQuarkOnBoot.splice(0);
+    setTimeout(async () => {
+      // 清理上一次进程遗留的 aria2c (更新/重启时旧进程可能仍写同一 .part)
+      try {
+        const folder = String(config.downloadPath || '').replace(/"/g, '');
+        if (folder) {
+          await new Promise(res => execFile('sh', ['-c',
+            `ps -eo pid,args | grep -F "aria2c" | grep -F "${folder}" | awk '{print $1}' | xargs -r kill -TERM`
+          ], { timeout: 5000 }, () => res()));
+          await new Promise(res => setTimeout(res, 1500));
+        }
+      } catch (e) { LOG('[quark] cleanup orphan aria2c failed:', e.message); }
+      for (const id of ids) {
+        const tt = tasks.get(id);
+        if (tt && tt.status === 'paused') {
+          LOG('[quark] resume after restart:', id);
+          try { startTask(id); } catch (e) { LOG('[quark] resume failed:', e.message); }
+        }
+      }
+    }, 3000);
+  }
   // yt-dlp 版本已在启动时检查 (line 134), 此处不再重复
   LOG('=== server ready ===');
 };
