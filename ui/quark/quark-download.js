@@ -177,6 +177,7 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
     let lastSize = 0;
     let lastT = Date.now();
     let lastChangeAt = Date.now();
+    let lowSince = 0;
     const sampler = setInterval(() => {
       try {
         const st = fs.statSync(partFull);
@@ -184,11 +185,18 @@ const runAria2 = ({ aria2cPath, url, cookie, dlCookie, dir, partName, connection
         const dt = Math.max(0.2, (now - lastT) / 1000);
         const delta = Math.max(0, st.size - lastSize);
         const speed = Math.round(delta / dt);
-        if (delta > 0) lastChangeAt = now;
-        else if (!allowSlow && now - lastChangeAt > 30000 && !signal?.aborted) {
-          console.log('[quark] aria2 stalled 30s, restarting');
-          try { proc.kill('SIGTERM'); } catch (e) {}
-          lastChangeAt = now;
+        if (!allowSlow && !signal?.aborted) {
+          // 快速模式: 低于 50KB/s 持续 20s 或完全停滞 30s 都换链路
+          if (!lowSince && speed < 50 * 1024) lowSince = now;
+          else if (speed >= 50 * 1024) lowSince = 0;
+          const tooSlow = lowSince && now - lowSince > 20000;
+          const stalled = delta === 0 && now - lastChangeAt > 30000;
+          if (tooSlow || stalled) {
+            console.log('[quark] aria2 slow/stalled, restarting');
+            try { proc.kill('SIGTERM'); } catch (e) {}
+            lowSince = 0;
+            lastChangeAt = now;
+          }
         }
         lastSize = st.size;
         lastT = now;
