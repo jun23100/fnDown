@@ -2247,3 +2247,10 @@ html[data-theme='light'] .sched-item.sched-completed {
   }
   .empty-state { padding: 28px 14px; }
 }
+
+/* 状态栏在窄屏下允许多项统计收缩 */
+@media (max-width: 560px) {
+  .status-bar { gap: 8px; }
+  .status-bar-left, .status-bar-right { white-space: nowrap; }
+  .status-bar-right { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}

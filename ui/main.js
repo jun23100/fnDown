@@ -859,9 +859,9 @@ document.addEventListener('keydown', (e) => {
   // Escape 永远有效
   if (e.key === 'Escape') { SHORTCUTS['Escape'].action(); return; }
   // 数字键 1-4 切换 tab (非输入状态)
-  if (!isInput && e.key >= '1' && e.key <= '4') {
+  if (!isInput && e.key >= '1' && e.key <= '5') {
     e.preventDefault();
-    const filters = ['all', 'downloading', 'completed', 'error'];
+    const filters = ['all', 'downloading', 'pending', 'completed', 'error'];
     const idx = parseInt(e.key) - 1;
     if (idx < filters.length) {
       const tabs = document.querySelectorAll('.tab');
@@ -877,7 +877,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 const showShortcutsHelp = () => {
-  toast('⌨ N 新建 · S 搜索 · R 刷新 · 1-4 筛选 · Esc 关闭', 'info', 4000);
+  toast('⌨ N 新建 · S 搜索 · R 刷新 · 1-5 筛选 · Esc 关闭', 'info', 4000);
 };
 window.showShortcutsHelp = showShortcutsHelp;
 
@@ -921,8 +921,8 @@ const renderTasks = () => {
   const list = $('taskList');
   // M-3: 搜索 + 状态筛选
   const query = ($('searchInput')?.value || '').trim().toLowerCase();
-  // 「下载中」含排队/处理中, 与标签计数/KPI 口径一致
-  const ACTIVE_STATUSES = ['downloading', 'pending', 'processing'];
+  // 「下载中」只含真正在传输/处理的; 排队任务归入「等待」标签
+  const ACTIVE_STATUSES = ['downloading', 'processing'];
   let byFilter = currentFilter === 'all'
     ? tasks
     : (currentFilter === 'downloading' ? tasks.filter(t => ACTIVE_STATUSES.includes(t.status)) : tasks.filter(t => t.status === currentFilter));
@@ -1025,7 +1025,8 @@ const renderTasks = () => {
   }
   // Tabs counts
   $('countAll').textContent = tasks.length;
-  $('countActive').textContent = tasks.filter(t => t.status === 'downloading' || t.status === 'pending').length;
+  $('countActive').textContent = tasks.filter(t => t.status === 'downloading' || t.status === 'processing').length;
+  if ($('countPending')) $('countPending').textContent = tasks.filter(t => t.status === 'pending').length;
   $('countDone').textContent = tasks.filter(t => t.status === 'completed').length;
   $('countError').textContent = tasks.filter(t => t.status === 'error').length;
   if ($('countPaused')) $('countPaused').textContent = tasks.filter(t => t.status === 'paused').length;
@@ -1221,7 +1222,7 @@ const updateKpi = () => {
   const _now = Date.now();
   if (_now - _lastKpiAt < 1000) return;
   _lastKpiAt = _now;
-  const active = tasks.filter(t => t.status === 'downloading' || t.status === 'pending' || t.status === 'processing').length;
+  const active = tasks.filter(t => t.status === 'downloading' || t.status === 'processing').length;
   const completed = tasks.filter(t => t.status === 'completed').length;
   const total = tasks.length;
   const totalSpeed = tasks.reduce((sum, t) => sum + (t.speed || 0), 0);
@@ -1272,15 +1273,19 @@ const updateStatusBar = () => {
   const ind = $('statusIndicator');
   if (!stats || !text || !ind) return;
   const total = tasks.length;
-  const downloading = tasks.filter(t => t.status === 'downloading' || t.status === 'recording').length;
+  const downloading = tasks.filter(t => t.status === 'downloading' || t.status === 'recording' || t.status === 'processing').length;
+  const pending = tasks.filter(t => t.status === 'pending').length;
   const completed = tasks.filter(t => t.status === 'completed').length;
   const error = tasks.filter(t => t.status === 'error').length;
-  stats.textContent = `总计 ${total} · 下载 ${downloading} · 完成 ${completed}${error ? ' · 失败 ' + error : ''}`;
+  stats.textContent = `总计 ${total} · 下载 ${downloading}${pending ? ' · 等待 ' + pending : ''} · 完成 ${completed}${error ? ' · 失败 ' + error : ''}`;
   // 状态指示
   ind.classList.remove('active', 'busy', 'idle');
   if (downloading > 0) {
     ind.classList.add('busy');
-    text.textContent = `下载中 (${downloading})`;
+    text.textContent = `下载中 (${downloading})${pending ? ' · 等待 ' + pending : ''}`;
+  } else if (pending > 0) {
+    ind.classList.add('busy');
+    text.textContent = `等待中 (${pending})`;
   } else if (error > 0) {
     ind.classList.add('idle');
     text.textContent = `有 ${error} 个失败任务`;
